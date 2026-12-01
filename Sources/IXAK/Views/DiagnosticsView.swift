@@ -15,6 +15,8 @@ final class DiagnosticsModel: ObservableObject {
     @Published var lastAverageLoad: Double?
     private var loadSamples: [Double] = []
     private var monitorTimer: Timer?
+    /// Previous tick snapshot: load is the delta between two readings.
+    private var previousTicks: CPUTicks?
 
     @Published var isRunningRAM = false
     @Published var ramResult: BilingualText?
@@ -34,10 +36,13 @@ final class DiagnosticsModel: ObservableObject {
     private func startMonitoring() {
         monitorTimer?.invalidate()
         loadSamples = []
+        previousTicks = CPUMonitor.readTicks()
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                let load = CPUMonitor.currentLoadPercent()
+                guard let self, let ticks = CPUMonitor.readTicks() else { return }
+                defer { self.previousTicks = ticks }
+                guard let previous = self.previousTicks,
+                      let load = CPUMonitor.loadPercent(from: previous, to: ticks) else { return }
                 self.cpuLoad = load
                 self.loadSamples.append(load)
             }
