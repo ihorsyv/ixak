@@ -295,6 +295,19 @@ struct UninstallerScanner: Sendable {
         return failures
     }
 
+    /// A permission refusal (not "file not found" and the like) for
+    /// something inside ~/Library/Containers.
+    static func isBlockedContainer(_ url: URL, error: Error) -> Bool {
+        guard url.path.contains("/Library/Containers/") else { return false }
+        var current: NSError? = error as NSError
+        while let e = current {
+            if e.domain == NSCocoaErrorDomain, e.code == NSFileWriteNoPermissionError || e.code == NSFileReadNoPermissionError { return true }
+            if e.domain == NSPOSIXErrorDomain, e.code == Int(EPERM) || e.code == Int(EACCES) { return true }
+            current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
     static func moveAppToTrash(_ app: InstalledApp) throws {
         try FileManager.default.trashItem(at: app.url, resultingItemURL: nil)
     }

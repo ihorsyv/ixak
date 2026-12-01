@@ -175,6 +175,19 @@ final class UninstallerScannerTests: XCTestCase {
         XCTAssertTrue(scanner.installedApps().isEmpty)
     }
 
+    func testOnlyPermissionErrorsInContainersCountAsBlocked() {
+        let container = URL(fileURLWithPath: "/x/Library/Containers/com.a.b")
+        let denied = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError)
+        let wrapped = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+                              userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))])
+        let missing = NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)
+
+        XCTAssertTrue(UninstallerScanner.isBlockedContainer(container, error: denied))
+        XCTAssertTrue(UninstallerScanner.isBlockedContainer(container, error: wrapped))
+        XCTAssertFalse(UninstallerScanner.isBlockedContainer(container, error: missing))
+        XCTAssertFalse(UninstallerScanner.isBlockedContainer(URL(fileURLWithPath: "/x/Library/Caches/a"), error: denied))
+    }
+
     func testOrdinaryDottedFilesAreNotOrphans() throws {
         try touch("Caches/install.2024.log")
         try touch("Preferences/settings.v2.json")

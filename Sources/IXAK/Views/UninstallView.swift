@@ -210,15 +210,24 @@ struct UninstallView: View {
         sortBySize ? apps.sorted { $0.sizeBytes > $1.sizeBytes } : apps
     }
 
-    /// macOS guards ~/Library/Containers separately, and an ad-hoc signed
-    /// app loses a granted Full Disk Access with every new build - say what
-    /// to do instead of showing only the system error.
-    private func containerHint(_ failures: [URL: Error]) -> BilingualText? {
-        guard failures.keys.contains(where: { $0.path.contains("/Library/Containers/") }) else { return nil }
-        return BilingualText(
-            en: "macOS blocked \(failures.count) items in Containers. In Full Disk Access remove IXAK with the minus button, add it again and restart IXAK (needed after every update). Or delete them in Finder.",
-            ru: "macOS не дала переместить объектов: \(failures.count) (папки Containers). В «Полном доступе к диску» уберите IXAK кнопкой «минус», добавьте заново и перезапустите IXAK (после каждого обновления). Или удалите их в Finder."
-        )
+    /// Failure text. macOS guards ~/Library/Containers separately, and an
+    /// ad-hoc signed app loses a granted Full Disk Access with every new
+    /// build, so permission errors there get instructions; all other
+    /// failures keep the system's reason.
+    private func failureText(_ failures: [URL: Error]) -> BilingualText {
+        let blocked = failures.filter { UninstallerScanner.isBlockedContainer($0.key, error: $0.value) }
+        let others = failures.filter { blocked[$0.key] == nil }
+        var en: [String] = []
+        var ru: [String] = []
+        if !blocked.isEmpty {
+            en.append("macOS blocked \(blocked.count) items in Containers. In Full Disk Access remove IXAK with the minus button, add it again and restart IXAK (needed after every update). Or delete them in Finder.")
+            ru.append("macOS не дала переместить объектов из Containers: \(blocked.count). В «Полном доступе к диску» уберите IXAK кнопкой «минус», добавьте заново и перезапустите IXAK (после каждого обновления). Или удалите их в Finder.")
+        }
+        if !others.isEmpty {
+            en.append("\(others.count) items failed: \(failureReason(others))")
+            ru.append("Не удалось переместить: \(others.count) (\(failureReason(others)))")
+        }
+        return BilingualText(en: en.joined(separator: " "), ru: ru.joined(separator: " "))
     }
 
     /// Exactly what the Move button will touch: the count and the paths
@@ -316,7 +325,7 @@ struct UninstallView: View {
                 await MainActor.run {
                     lastResult = failures.isEmpty
                         ? BilingualText(en: "Removed \(app.name) and \(selectedLeftovers.count) leftovers", ru: "Удалено \(app.name) и хвостов: \(selectedLeftovers.count)")
-                        : containerHint(failures) ?? BilingualText(en: "\(app.name) moved to Trash; \(failures.count) leftovers failed: \(failureReason(failures))", ru: "\(app.name) в корзине; не удалось переместить хвостов: \(failures.count) (\(failureReason(failures)))")
+                        : BilingualText(en: "\(app.name) moved to Trash. \(failureText(failures).en)", ru: "\(app.name) в корзине. \(failureText(failures).ru)")
                     selectedApp = nil
                     leftovers = []
                     loadApps()
@@ -329,7 +338,7 @@ struct UninstallView: View {
                 await MainActor.run {
                     lastResult = failures.isEmpty
                         ? BilingualText(en: "Moved \(selected.count) items to Trash", ru: "Перемещено \(selected.count) объектов в корзину")
-                        : containerHint(failures) ?? BilingualText(en: "\(failures.count) items failed: \(failureReason(failures))", ru: "Не удалось переместить: \(failures.count) (\(failureReason(failures)))")
+                        : failureText(failures)
                     scanOrphaned(clearResult: false)
                 }
             }
