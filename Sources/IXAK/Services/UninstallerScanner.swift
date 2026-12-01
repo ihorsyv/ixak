@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 struct InstalledApp: Identifiable {
@@ -38,6 +39,9 @@ struct UninstallerScanner: Sendable {
     /// installed (orphan check) and are never offered for removal.
     let systemAppDirectories: [URL]
     let leftoverDirectories: [URL]
+    /// Whether macOS itself knows an app with this ID, wherever it lives
+    /// (Downloads, an external disk, ...). Injected so tests stay hermetic.
+    var isKnownToSystem: @Sendable (String) -> Bool = { _ in false }
 
     static let standard: UninstallerScanner = {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -51,7 +55,8 @@ struct UninstallerScanner: Sendable {
             leftoverDirectories: [
                 "Caches", "Application Support", "Preferences", "Saved Application State",
                 "Logs", "Containers", "WebKit", "HTTPStorages",
-            ].map { library.appendingPathComponent($0) }
+            ].map { library.appendingPathComponent($0) },
+            isKnownToSystem: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
         )
     }()
 
@@ -113,6 +118,9 @@ struct UninstallerScanner: Sendable {
         for dir in appDirectories {
             guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for url in entries where url.pathExtension == "app" {
+                // A link to an app: trashing it removes only the link while
+                // the real app (and its data) stays in use.
+                if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { continue }
                 let bundleID = Bundle(url: url)?.bundleIdentifier
                 guard !Self.isProtected(bundleID: bundleID) else { continue }
                 // displayName keeps ".app" when Finder shows all extensions;
@@ -220,6 +228,8 @@ struct UninstallerScanner: Sendable {
             // reverse-DNS style (org.swift.swiftpm). Offer a folder only if
             // the same ID left a trace that apps with a UI leave.
             if isDirectory, !appTraces.contains(stemLower) { return false }
+            // The app may live outside the scanned folders.
+            if isKnownToSystem(owner) { return false }
             return true
         }
     }

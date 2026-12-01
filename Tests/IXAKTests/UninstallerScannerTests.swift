@@ -160,6 +160,21 @@ final class UninstallerScannerTests: XCTestCase {
         XCTAssertTrue(scanner.orphanedLeftovers().isEmpty)
     }
 
+    func testAppKnownToSystemElsewhereIsNotOrphaned() throws {
+        try touch("Containers/com.elsewhere.app", directory: true)
+        scanner.isKnownToSystem = { $0 == "com.elsewhere.app" }
+
+        XCTAssertTrue(scanner.orphanedLeftovers().isEmpty)
+    }
+
+    func testSymlinkedAppIsNotOffered() throws {
+        let real = try makeApp("Foo", bundleID: "com.foo.app", in: "SystemApplications")
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("Applications/Foo.app"), withDestinationURL: real)
+
+        XCTAssertTrue(scanner.installedApps().isEmpty)
+    }
+
     func testOrdinaryDottedFilesAreNotOrphans() throws {
         try touch("Caches/install.2024.log")
         try touch("Preferences/settings.v2.json")
