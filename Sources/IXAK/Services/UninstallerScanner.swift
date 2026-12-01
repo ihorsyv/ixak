@@ -62,15 +62,39 @@ struct UninstallerScanner: Sendable {
         bundleID?.lowercased().hasPrefix("com.apple.") == true
     }
 
-    /// True when a ~/Library entry name belongs to the app: it equals the
-    /// bundle ID or extends it at a dot boundary ("com.foo.app.plist",
-    /// "com.foo.app.savedState"), or it is exactly the app's name (with or
-    /// without an extension). No substring matching: "tv" must not match
+    /// Apple data under any prefix: "com.apple.x", but also
+    /// "systemgroup.com.apple.x" or "group.com.apple.x".
+    static func isAppleData(name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.hasPrefix("com.apple.") || lower.contains(".com.apple.")
+    }
+
+    /// Extensions macOS puts after a bundle ID in ~/Library file names.
+    private static let knownExtensions: Set<String> = ["plist", "savedstate", "binarycookies"]
+    /// A bundle ID extended by one of these is a separately installed
+    /// edition of the app, not part of it.
+    private static let editionSuffixes: Set<String> = ["alpha", "beta", "canary", "dev", "nightly"]
+
+    /// "com.foo.app" itself, optionally followed by one helper component
+    /// ("com.foo.app.helper") and/or a known extension. Longer tails
+    /// ("com.google.chrome.for.testing") are treated as another app.
+    private static func fileName(_ file: String, matchesBundleID id: String) -> Bool {
+        if file == id { return true }
+        guard file.hasPrefix(id + ".") else { return false }
+        var tail = file.dropFirst(id.count + 1).split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        if let last = tail.last, knownExtensions.contains(last) { tail.removeLast() }
+        guard tail.count <= 1 else { return false }
+        return tail.first.map { !editionSuffixes.contains($0) } ?? true
+    }
+
+    /// True when a ~/Library entry name belongs to the app: it matches the
+    /// bundle ID (see above) or is exactly the app's name (with or without
+    /// an extension). No substring matching: "tv" must not match
     /// "tvOS-sim", and "com.foo.app" must not match "com.foo.application".
     static func entry(named fileName: String, belongsTo app: InstalledApp) -> Bool {
         let file = fileName.lowercased()
         if let id = app.bundleID?.lowercased(), !id.isEmpty {
-            if file == id || file.hasPrefix(id + ".") { return true }
+            if Self.fileName(file, matchesBundleID: id) { return true }
         }
         let name = app.name.lowercased()
         guard !name.isEmpty else { return false }
@@ -120,8 +144,14 @@ struct UninstallerScanner: Sendable {
     /// bundle ID or exact name - see `entry(named:belongsTo:)`.
     func leftovers(for app: InstalledApp) -> [LeftoverItem] {
         guard !Self.isProtected(bundleID: app.bundleID) else { return [] }
+        // An entry claimed by another installed app with a longer bundle ID
+        // ("com.foo.app.pro" next to "com.foo.app") stays with that app.
+        let ownID = app.bundleID?.lowercased() ?? ""
+        let longerIDs = ownID.isEmpty ? [] : installedBundleIDs().filter { $0.hasPrefix(ownID + ".") }
         return scanLeftoverDirectories { url in
-            Self.entry(named: url.lastPathComponent, belongsTo: app)
+            let file = url.lastPathComponent.lowercased()
+            guard !longerIDs.contains(where: { file == $0 || file.hasPrefix($0 + ".") }) else { return false }
+            return Self.entry(named: file, belongsTo: app)
         }
     }
 
@@ -130,7 +160,7 @@ struct UninstallerScanner: Sendable {
     /// currently installed app.
     ///
     /// Two safety filters beyond the exact-ID check:
-    /// - com.apple.* is always excluded. Most of it is background daemons
+    /// - com.apple.* is always excluded, under any prefix. Most of it is background daemons
     ///   (com.apple.homed, com.apple.remindd, ...) that never appear as a
     ///   .app in /Applications yet are very much alive - flagging their
     ///   caches/state as "orphaned" would be actively misleading.
@@ -147,7 +177,9 @@ struct UninstallerScanner: Sendable {
 
         return scanLeftoverDirectories { url in
             let stemLower = url.deletingPathExtension().lastPathComponent.lowercased()
-            guard !stemLower.hasPrefix("com.apple.") else { return false }
+            // Full name, not the stem: for a folder like "group.com.apple.notes"
+            // the stem would drop ".notes" and hide the Apple part.
+            guard !Self.isAppleData(name: url.lastPathComponent) else { return false }
             let range = NSRange(stemLower.startIndex..., in: stemLower)
             guard bundleIDPattern.firstMatch(in: stemLower, range: range) != nil else { return false }
             if installedIDs.contains(stemLower) { return false }

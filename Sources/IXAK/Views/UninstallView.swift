@@ -118,7 +118,7 @@ struct UninstallView: View {
                             Button {
                                 showConfirm = true
                             } label: {
-                                BilingualLabel(en: "Trash App + Selected Leftovers", ru: "Удалить приложение и выбранные хвосты")
+                                BilingualLabel(en: "Trash App + Selected", ru: "Удалить приложение и выбранное")
                             }
                             .disabled(isScanningLeftovers)
                         }

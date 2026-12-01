@@ -84,6 +84,35 @@ final class UninstallerScannerTests: XCTestCase {
         XCTAssertEqual(leftoverNames(for: "Slack", bundleID: nil), ["Slack", "Slack.plist"])
     }
 
+    func testOtherEditionsAndLongTailsAreNotTheApps() throws {
+        try touch("Preferences/com.google.Chrome.plist")
+        try touch("Preferences/com.google.Chrome.for.testing.plist")
+        try touch("Preferences/com.google.Chrome.canary.plist")
+        try touch("Caches/com.google.Chrome.helper", directory: true)
+
+        XCTAssertEqual(
+            leftoverNames(for: "Google Chrome", bundleID: "com.google.Chrome"),
+            ["com.google.Chrome.plist", "com.google.Chrome.helper"]
+        )
+    }
+
+    func testEntryOfAnotherInstalledAppIsLeftAlone() throws {
+        try makeApp("Foo", bundleID: "com.foo.app")
+        try makeApp("Foo Pro", bundleID: "com.foo.app.pro")
+        try touch("Preferences/com.foo.app.plist")
+        try touch("Preferences/com.foo.app.pro.plist")
+
+        XCTAssertEqual(leftoverNames(for: "Foo", bundleID: "com.foo.app"), ["com.foo.app.plist"])
+    }
+
+    func testPrefixedAppleDataIsNeverOrphaned() throws {
+        try touch("Preferences/systemgroup.com.apple.icloud.searchpartyd.sharedsettings.plist")
+        try touch("Containers/group.com.apple.notes", directory: true)
+        try touch("Preferences/org.gone.vendor.tool.plist")
+
+        XCTAssertEqual(scanner.orphanedLeftovers().map(\.url.lastPathComponent), ["org.gone.vendor.tool.plist"])
+    }
+
     func testNothingIsPreselected() throws {
         try touch("Caches/com.foo.app", directory: true)
         try touch("Caches/com.gone.vendor.app", directory: true)
