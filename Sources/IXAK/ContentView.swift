@@ -44,9 +44,9 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// Whether the section a view lives in is the one on screen. Sections are
-/// kept alive while hidden (so scans and selections survive switching), so
-/// `onAppear` fires only once; views that refresh on every visit use
-/// `onSectionVisible` instead.
+/// kept alive while hidden (so their state survives switching, as with the
+/// old tabs), so `onAppear` fires only once; views that refresh on every
+/// visit use `onSectionVisible` instead.
 private struct SectionVisibleKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -83,6 +83,10 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @AppStorage("ixak.language") private var language: AppLanguage = .ru
     @StateObject private var diagnostics = DiagnosticsModel()
+    /// Row highlighted in the sidebar (follows clicks and arrow keys at once).
+    @State private var highlighted: AppSection = .thisMac
+    /// Section actually shown; follows `highlighted` after a short pause so
+    /// arrowing through the list doesn't open and scan every section passed.
     @State private var selection: AppSection = .thisMac
     /// Sections opened at least once; created lazily so startup doesn't run
     /// every section's scan, then kept alive.
@@ -107,6 +111,9 @@ struct ContentView: View {
                         .environment(\.isSectionVisible, isSelected)
                         .opacity(isSelected ? 1 : 0)
                         .allowsHitTesting(isSelected)
+                        // Keeps Tab / Full Keyboard Access from focusing and
+                        // pressing buttons in sections that aren't visible.
+                        .disabled(!isSelected)
                         .accessibilityHidden(!isSelected)
                 }
             }
@@ -124,17 +131,23 @@ struct ContentView: View {
         .onAppear {
             WindowOpener.shared.action = { openWindow(id: "main") }
         }
+        .task(id: highlighted) {
+            guard highlighted != selection else { return }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled else { return }
+            opened.insert(highlighted)
+            selection = highlighted
+        }
     }
 
     /// List selection is optional (clicking empty space deselects); keep
     /// the current section instead of showing nothing.
     private var sidebarSelection: Binding<AppSection?> {
         Binding(
-            get: { selection },
+            get: { highlighted },
             set: { newValue in
                 guard let newValue else { return }
-                opened.insert(newValue)
-                selection = newValue
+                highlighted = newValue
             }
         )
     }

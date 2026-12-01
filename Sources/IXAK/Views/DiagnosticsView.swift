@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Owns diagnostics state outside the view so a running test keeps
-/// updating (and keeps its results) when the user switches tabs - macOS
-/// TabView fires onDisappear on the hidden tab, which previously killed
-/// the progress timer mid-test.
+/// Owns diagnostics state outside the view (it lives in ContentView) so a
+/// running test keeps updating and keeps its results whatever happens to
+/// the view while the user is in another section.
 @MainActor
 final class DiagnosticsModel: ObservableObject {
     let stressTest = StressTest()
