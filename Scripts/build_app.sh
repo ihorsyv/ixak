@@ -39,8 +39,9 @@ if [ "$UNIVERSAL" -eq 1 ]; then
     lipo -create "${SLICES[@]}" -output "$APP_DIR/Contents/MacOS/IXAK"
     echo "Universal binary: $(lipo -archs "$APP_DIR/Contents/MacOS/IXAK")"
 else
-    swift build -c "$CONFIG"
-    BIN_PATH=$(swift build -c "$CONFIG" --show-bin-path)
+    # Native build system here too, for the same SDK version reason.
+    swift build -c "$CONFIG" --build-system native
+    BIN_PATH=$(swift build -c "$CONFIG" --build-system native --show-bin-path)
     cp "$BIN_PATH/IXAK" "$APP_DIR/Contents/MacOS/IXAK"
 fi
 
