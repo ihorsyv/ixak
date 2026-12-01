@@ -17,7 +17,7 @@ jobs:
     # "Run workflow" can be started from any branch; only main may become
     # the release that installed copies are offered.
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
