@@ -63,7 +63,7 @@ struct CleanupView: View {
             }
             .padding()
         }
-        .onAppear { scan() }
+        .onSectionVisible { scan() }
         .alert(language == .en ? "Move to Trash?" : "Переместить в корзину?", isPresented: $showConfirm) {
             Button(language == .en ? "Cancel" : "Отмена", role: .cancel) {}
             Button(language == .en ? "Move" : "Переместить", role: .destructive) { performCleanup() }

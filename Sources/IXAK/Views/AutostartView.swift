@@ -68,7 +68,7 @@ struct AutostartView: View {
             }
             .padding()
         }
-        .onAppear { scan() }
+        .onSectionVisible { scan() }
         .alert(language == .en ? "Disable and move to Trash?" : "Отключить и переместить в корзину?", isPresented: $showConfirm) {
             Button(language == .en ? "Cancel" : "Отмена", role: .cancel) {}
             Button(language == .en ? "Disable" : "Отключить", role: .destructive) { performRemoval() }

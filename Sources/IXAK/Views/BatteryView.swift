@@ -76,7 +76,7 @@ struct BatteryView: View {
         }
         .formStyle(.grouped)
         .padding()
-        .onAppear { load() }
+        .onSectionVisible { load() }
     }
 
     private func load() {
