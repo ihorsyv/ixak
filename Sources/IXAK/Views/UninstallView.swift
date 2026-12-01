@@ -19,6 +19,7 @@ private enum UninstallMode: CaseIterable, Identifiable {
 struct UninstallView: View {
     @AppStorage("ixak.language") private var language: AppLanguage = .ru
     @State private var mode: UninstallMode = .app
+    @AppStorage("ixak.uninstall.sortBySize") private var sortBySize = false
 
     @State private var apps: [InstalledApp] = []
     @State private var selectedApp: InstalledApp?
@@ -63,7 +64,10 @@ struct UninstallView: View {
             }
 
             if let lastResult {
-                BilingualLabel(lastResult).padding(.bottom, 4)
+                BilingualLabel(lastResult)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding([.horizontal, .bottom], 8)
             }
         }
         .onAppear { if apps.isEmpty { loadApps() } }
@@ -77,16 +81,27 @@ struct UninstallView: View {
 
     private var appModeBody: some View {
         HSplitView {
-            List(apps) { app in
-                HStack {
-                    Text(app.name)
-                    Spacer()
-                    Text(app.sizeFormatted).foregroundStyle(.secondary)
+            VStack(spacing: 4) {
+                Picker("", selection: $sortBySize) {
+                    Text(language == .en ? "By Name" : "По имени").tag(false)
+                    Text(language == .en ? "By Size" : "По размеру").tag(true)
                 }
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
-                .background(selectedApp?.id == app.id ? Color.accentColor.opacity(0.15) : Color.clear)
-                .onTapGesture { selectApp(app) }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+
+                List(sortedApps) { app in
+                    HStack {
+                        Text(app.name)
+                        Spacer()
+                        Text(app.sizeFormatted).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                    .background(selectedApp?.id == app.id ? Color.accentColor.opacity(0.15) : Color.clear)
+                    .onTapGesture { selectApp(app) }
+                }
             }
             .frame(minWidth: 220)
 
@@ -190,6 +205,22 @@ struct UninstallView: View {
         }
     }
 
+    /// `apps` arrives sorted by name; by size means largest first.
+    private var sortedApps: [InstalledApp] {
+        sortBySize ? apps.sorted { $0.sizeBytes > $1.sizeBytes } : apps
+    }
+
+    /// macOS guards ~/Library/Containers separately, and an ad-hoc signed
+    /// app loses a granted Full Disk Access with every new build - say what
+    /// to do instead of showing only the system error.
+    private func containerHint(_ failures: [URL: Error]) -> BilingualText? {
+        guard failures.keys.contains(where: { $0.path.contains("/Library/Containers/") }) else { return nil }
+        return BilingualText(
+            en: "macOS blocked \(failures.count) items in Containers. In Full Disk Access remove IXAK with the minus button, add it again and restart IXAK (needed after every update). Or delete them in Finder.",
+            ru: "macOS не дала переместить объектов: \(failures.count) (папки Containers). В «Полном доступе к диску» уберите IXAK кнопкой «минус», добавьте заново и перезапустите IXAK (после каждого обновления). Или удалите их в Finder."
+        )
+    }
+
     /// Exactly what the Move button will touch: the count and the paths
     /// (first few, then "and N more").
     private var confirmationMessage: String {
@@ -285,7 +316,7 @@ struct UninstallView: View {
                 await MainActor.run {
                     lastResult = failures.isEmpty
                         ? BilingualText(en: "Removed \(app.name) and \(selectedLeftovers.count) leftovers", ru: "Удалено \(app.name) и хвостов: \(selectedLeftovers.count)")
-                        : BilingualText(en: "\(app.name) moved to Trash; \(failures.count) leftovers failed: \(failureReason(failures))", ru: "\(app.name) в корзине; не удалось переместить хвостов: \(failures.count) (\(failureReason(failures)))")
+                        : containerHint(failures) ?? BilingualText(en: "\(app.name) moved to Trash; \(failures.count) leftovers failed: \(failureReason(failures))", ru: "\(app.name) в корзине; не удалось переместить хвостов: \(failures.count) (\(failureReason(failures)))")
                     selectedApp = nil
                     leftovers = []
                     loadApps()
@@ -298,7 +329,7 @@ struct UninstallView: View {
                 await MainActor.run {
                     lastResult = failures.isEmpty
                         ? BilingualText(en: "Moved \(selected.count) items to Trash", ru: "Перемещено \(selected.count) объектов в корзину")
-                        : BilingualText(en: "\(failures.count) items failed: \(failureReason(failures))", ru: "Не удалось переместить: \(failures.count) (\(failureReason(failures)))")
+                        : containerHint(failures) ?? BilingualText(en: "\(failures.count) items failed: \(failureReason(failures))", ru: "Не удалось переместить: \(failures.count) (\(failureReason(failures)))")
                     scanOrphaned(clearResult: false)
                 }
             }
