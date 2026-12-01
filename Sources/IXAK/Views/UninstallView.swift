@@ -24,6 +24,7 @@ struct UninstallView: View {
     @State private var selectedApp: InstalledApp?
     @State private var leftovers: [LeftoverItem] = []
     @State private var isScanningLeftovers = false
+    @State private var otherCopy: URL?
 
     @State private var orphaned: [LeftoverItem] = []
     @State private var isScanningOrphaned = false
@@ -108,7 +109,14 @@ struct UninstallView: View {
                             }
                         }
                         if isScanningLeftovers { ProgressView() }
-                        if leftovers.isEmpty && !isScanningLeftovers {
+                        if let otherCopy, !isScanningLeftovers {
+                            BilingualLabel(
+                                en: "Another copy is installed at \(otherCopy.path). They share their data, so only the app itself will be moved.",
+                                ru: "Есть ещё одна копия: \(otherCopy.path). Данные у них общие, поэтому в корзину пойдёт только само приложение."
+                            )
+                            .foregroundStyle(.secondary)
+                            .padding()
+                        } else if leftovers.isEmpty && !isScanningLeftovers {
                             BilingualLabel(en: "No leftovers found", ru: "Хвосты не найдены")
                                 .foregroundStyle(.secondary)
                                 .padding()
@@ -136,6 +144,14 @@ struct UninstallView: View {
 
     private var orphanedModeBody: some View {
         VStack {
+            BilingualLabel(
+                en: "A guess by name: some items may belong to command-line tools or helpers that have no app icon. Check each one before moving it.",
+                ru: "Это догадка по имени: часть объектов может принадлежать утилитам командной строки и службам без значка приложения. Проверьте каждый перед перемещением."
+            )
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .padding(.horizontal)
+
             List {
                 ForEach($orphaned) { $item in
                     Toggle(isOn: $item.isSelected) {
@@ -216,14 +232,18 @@ struct UninstallView: View {
     private func selectApp(_ app: InstalledApp) {
         selectedApp = app
         leftovers = []
+        otherCopy = nil
         isScanningLeftovers = true
         Task {
-            let result = await Task.detached { UninstallerScanner.standard.leftovers(for: app) }.value
+            let (result, copy) = await Task.detached {
+                (UninstallerScanner.standard.leftovers(for: app), UninstallerScanner.standard.otherCopy(of: app))
+            }.value
             await MainActor.run {
                 // A slower scan of a previously clicked app must not
                 // replace the list shown for the app selected now.
                 guard selectedApp?.id == app.id else { return }
                 leftovers = result
+                otherCopy = copy
                 isScanningLeftovers = false
             }
         }

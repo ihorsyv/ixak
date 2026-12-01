@@ -107,6 +107,66 @@ final class UninstallerScannerTests: XCTestCase {
         )
     }
 
+    private func makeSubfolder(_ name: String) throws {
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Applications/\(name)"), withIntermediateDirectories: true)
+    }
+
+    func testAppsInSubfoldersCountAsInstalled() throws {
+        try makeSubfolder("Suite")
+        try makeApp("Foo Pro", bundleID: "com.foo.app.pro", in: "Applications/Suite")
+        try touch("Preferences/com.foo.app.pro.plist")
+        try touch("Preferences/com.foo.app.plist")
+
+        XCTAssertEqual(leftoverNames(for: "Foo", bundleID: "com.foo.app"), ["com.foo.app.plist"])
+        XCTAssertTrue(scanner.orphanedLeftovers().isEmpty)
+    }
+
+    func testSecondCopyMeansNoLeftovers() throws {
+        let first = try makeApp("Foo", bundleID: "com.foo.app")
+        try makeSubfolder("Old")
+        try makeApp("Foo 2", bundleID: "com.foo.app", in: "Applications/Old")
+        try touch("Caches/com.foo.app", directory: true)
+        let app = InstalledApp(url: first, name: "Foo", bundleID: "com.foo.app", sizeBytes: 0)
+
+        XCTAssertEqual(scanner.otherCopy(of: app)?.lastPathComponent, "Foo 2.app")
+        XCTAssertTrue(scanner.leftovers(for: app).isEmpty)
+    }
+
+    func testSingleCopyIsNotItsOwnDuplicate() throws {
+        let url = try makeApp("Foo", bundleID: "com.foo.app")
+        let app = InstalledApp(url: url, name: "Foo", bundleID: "com.foo.app", sizeBytes: 0)
+
+        XCTAssertNil(scanner.otherCopy(of: app))
+    }
+
+    func testOrphanFoldersNamedByThreePartIDAreFound() throws {
+        try makeApp("Thing", bundleID: "org.live.thing")
+        try touch("Containers/com.gone.sandboxed", directory: true)
+        try touch("Preferences/com.gone.tool.plist")
+        try touch("Caches/com.gone.tool", directory: true)
+        try touch("Containers/group.org.live.shared", directory: true)
+        try touch("Caches/org.live.thing", directory: true)
+
+        XCTAssertEqual(
+            Set(scanner.orphanedLeftovers().map(\.url.lastPathComponent)),
+            ["com.gone.sandboxed", "com.gone.tool", "com.gone.tool.plist"]
+        )
+    }
+
+    func testFoldersWithoutAppTracesAreNotOffered() throws {
+        try touch("Caches/org.swift.swiftpm", directory: true)
+        try touch("Caches/com.vercel.cli", directory: true)
+
+        XCTAssertTrue(scanner.orphanedLeftovers().isEmpty)
+    }
+
+    func testOrdinaryDottedFilesAreNotOrphans() throws {
+        try touch("Caches/install.2024.log")
+        try touch("Preferences/settings.v2.json")
+
+        XCTAssertTrue(scanner.orphanedLeftovers().isEmpty)
+    }
+
     func testEntryOfAnotherInstalledAppIsLeftAlone() throws {
         try makeApp("Foo", bundleID: "com.foo.app")
         try makeApp("Foo Pro", bundleID: "com.foo.app.pro")
@@ -126,7 +186,7 @@ final class UninstallerScannerTests: XCTestCase {
 
     func testNothingIsPreselected() throws {
         try touch("Caches/com.foo.app", directory: true)
-        try touch("Caches/com.gone.vendor.app", directory: true)
+        try touch("Preferences/com.gone.vendor.app.plist")
         let app = InstalledApp(url: root.appendingPathComponent("Applications/Foo.app"), name: "Foo", bundleID: "com.foo.app", sizeBytes: 0)
 
         let leftovers = scanner.leftovers(for: app)

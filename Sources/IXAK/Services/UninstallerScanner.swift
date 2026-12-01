@@ -129,23 +129,43 @@ struct UninstallerScanner: Sendable {
     /// Same enumeration as `installedApps()` but skips `FileSizeUtil.directorySize`
     /// (a full recursive disk walk per app) - for callers that only need bundle IDs.
     private func installedBundleIDs() -> Set<String> {
-        let fm = FileManager.default
-        var ids = Set<String>()
-        for dir in appDirectories + systemAppDirectories {
-            guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
-            for url in entries where url.pathExtension == "app" {
-                if let bundleID = Bundle(url: url)?.bundleIdentifier?.lowercased() {
-                    ids.insert(bundleID)
+        Set(allInstalledBundles().compactMap { Bundle(url: $0)?.bundleIdentifier?.lowercased() })
+    }
+
+    /// Every .app in the app folders, including subfolders such as
+    /// "Utilities" or a vendor's folder, without looking inside bundles.
+    private func allInstalledBundles() -> [URL] {
+        var found: [URL] = []
+        func walk(_ dir: URL, depth: Int) {
+            guard let entries = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return }
+            for url in entries {
+                if url.pathExtension == "app" {
+                    found.append(url)
+                } else if depth < 3, (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                    walk(url, depth: depth + 1)
                 }
             }
         }
-        return ids
+        for dir in appDirectories + systemAppDirectories {
+            walk(dir, depth: 1)
+        }
+        return found
+    }
+
+    /// Another installed .app with the same bundle ID. The two share their
+    /// ~/Library data, so none of it is a leftover while one remains.
+    func otherCopy(of app: InstalledApp) -> URL? {
+        guard let id = app.bundleID?.lowercased(), !id.isEmpty else { return nil }
+        let own = app.url.resolvingSymlinksInPath().path
+        return allInstalledBundles().first {
+            $0.resolvingSymlinksInPath().path != own && Bundle(url: $0)?.bundleIdentifier?.lowercased() == id
+        }
     }
 
     /// Entries under the leftover directories that belong to the app by
     /// bundle ID or exact name - see `entry(named:belongsTo:)`.
     func leftovers(for app: InstalledApp) -> [LeftoverItem] {
-        guard !Self.isProtected(bundleID: app.bundleID) else { return [] }
+        guard !Self.isProtected(bundleID: app.bundleID), otherCopy(of: app) == nil else { return [] }
         // An entry claimed by another installed app with a longer bundle ID
         // ("com.foo.app.pro" next to "com.foo.app") stays with that app.
         let ownID = app.bundleID?.lowercased() ?? ""
@@ -176,18 +196,53 @@ struct UninstallerScanner: Sendable {
         let installedIDs = installedBundleIDs()
         let installedVendorPrefixes = Set(installedIDs.compactMap(Self.vendorPrefix))
         guard let bundleIDPattern = try? NSRegularExpression(pattern: #"^[a-z0-9]+(\.[a-z0-9-]+){2,}$"#) else { return [] }
+        let appTraces = bundleIDsWithAppTraces()
 
         return scanLeftoverDirectories { url in
-            let stemLower = url.deletingPathExtension().lastPathComponent.lowercased()
-            // Full name, not the stem: for a folder like "group.com.apple.notes"
-            // the stem would drop ".notes" and hide the Apple part.
+            // Folders keep their full name (see bundleIDStem); a file's
+            // last component is an extension, so "install.2024.log" is not
+            // mistaken for a bundle ID.
+            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            let stemLower = isDirectory
+                ? Self.bundleIDStem(of: url.lastPathComponent)
+                : url.deletingPathExtension().lastPathComponent.lowercased()
             guard !Self.isAppleData(name: url.lastPathComponent) else { return false }
             let range = NSRange(stemLower.startIndex..., in: stemLower)
             guard bundleIDPattern.firstMatch(in: stemLower, range: range) != nil else { return false }
-            if installedIDs.contains(stemLower) { return false }
-            if let prefix = Self.vendorPrefix(of: stemLower), installedVendorPrefixes.contains(prefix) { return false }
+            // "group.com.vendor.x" is shared data of vendor "com.vendor".
+            var owner = stemLower
+            for prefix in ["group.", "systemgroup."] where owner.hasPrefix(prefix) {
+                owner.removeFirst(prefix.count)
+            }
+            if installedIDs.contains(owner) { return false }
+            if let prefix = Self.vendorPrefix(of: owner), installedVendorPrefixes.contains(prefix) { return false }
+            // Command-line tools and background helpers also name folders in
+            // reverse-DNS style (org.swift.swiftpm). Offer a folder only if
+            // the same ID left a trace that apps with a UI leave.
+            if isDirectory, !appTraces.contains(stemLower) { return false }
             return true
         }
+    }
+
+    /// IDs that have a sandbox container, a preferences file or saved
+    /// window state.
+    private func bundleIDsWithAppTraces() -> Set<String> {
+        let traceFolders: Set<String> = ["Containers", "Preferences", "Saved Application State"]
+        var ids = Set<String>()
+        for dir in leftoverDirectories where traceFolders.contains(dir.lastPathComponent) {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            ids.formUnion(names.map(Self.bundleIDStem))
+        }
+        return ids
+    }
+
+    /// Lowercased name without known file extensions. A folder named after
+    /// a bundle ID ("com.vendor.tool") keeps its last component - treating
+    /// it as an extension would hide the folder from the orphan check.
+    static func bundleIDStem(of fileName: String) -> String {
+        var parts = fileName.lowercased().split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        while parts.count > 1, let last = parts.last, knownExtensions.contains(last) { parts.removeLast() }
+        return parts.joined(separator: ".")
     }
 
     private static func vendorPrefix(of bundleID: String) -> String? {
