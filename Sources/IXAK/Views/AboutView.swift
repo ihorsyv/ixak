@@ -82,8 +82,8 @@ struct AboutView: View {
                                 BilingualLabel(en: "Open Release Page", ru: "Открыть страницу релиза")
                             }
                             BilingualLabel(
-                                en: "Download the installer there and open it. IXAK does not install updates by itself.",
-                                ru: "Скачайте там установщик и откройте его. Сам IXAK обновления не устанавливает."
+                                en: "Download IXAK.Installer.pkg there and open it. IXAK does not install updates by itself. If macOS blocks the file: press Done, then System Settings > Privacy & Security > Open Anyway.",
+                                ru: "Скачайте там IXAK.Installer.pkg и откройте его. Сам IXAK обновления не устанавливает. Если macOS заблокирует файл: нажмите «Готово», затем Системные настройки > Конфиденциальность и безопасность > «Все равно открыть»."
                             )
                             .font(.caption)
                             .foregroundStyle(.secondary)

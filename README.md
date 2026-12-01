@@ -63,7 +63,16 @@ Or build a ready installer to move to another Mac:
 
 This produces `build/IXAK Installer.pkg`, a regular `.pkg` that opens in the standard macOS installer ("Continue" → "Install" → password), puts `IXAK.app` in `/Applications`. It is a single file (not a folder), so it can be sent over Telegram/AirDrop as is, without zipping; a messenger has no execute bits to lose, which used to happen with the old `.app` installer.
 
-The package is not signed with an Apple Developer certificate (ad-hoc only), so on first open macOS shows the Gatekeeper warning "Apple cannot verify...". The recipient only needs to do this once: right-click the file → "Open" → "Open", then the standard installer runs, no Terminal needed.
+### Installing (and updating)
+
+The package is not signed with an Apple Developer certificate (ad-hoc only), so macOS blocks it on first open with "Apple could not verify..." (RU: «Apple не удалось подтвердить...»). Since macOS 15 the old right-click → "Open" trick no longer works; allow it in System Settings instead:
+
+1. Open `IXAK.Installer.pkg`. When the warning appears, press **Done** (RU: «Готово»), not "Move to Trash".
+2. Open **System Settings → Privacy & Security** (RU: «Конфиденциальность и безопасность») and scroll down to **Security** («Безопасность»).
+3. Next to "“IXAK.Installer.pkg” was blocked to protect your Mac" press **Open Anyway** («Все равно открыть»), then confirm with your password or Touch ID. The button appears only for about an hour after step 1.
+4. The standard installer opens: Continue → Install → password. IXAK lands in `/Applications`; open it from Launchpad or Finder.
+
+Only allow a package you downloaded yourself from this repository's Releases page. Optional check: the release page lists each file's `sha256`; `shasum -a 256 ~/Downloads/IXAK.Installer.pkg` must print the same value. It confirms the file arrived intact from GitHub, not who built it.
 
 The package has no install scripts: `IXAK.app` is signed ad-hoc and checked with `codesign --verify` at build time, so nothing runs with admin rights after it is copied to `/Applications`.
 

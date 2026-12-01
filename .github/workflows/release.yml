@@ -29,6 +29,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           SHA=$(git rev-parse --short HEAD)
+          NOTES_FILE=$(mktemp)
+          {
+            git log -1 --pretty=%s
+            echo
+            echo "## Install"
+            echo
+            echo "The package is not signed by Apple, so macOS blocks it the first time:"
+            echo
+            echo "1. Open IXAK.Installer.pkg. On the warning, press **Done**, not Move to Trash."
+            echo "2. System Settings > Privacy & Security > Security: press **Open Anyway** next to IXAK.Installer.pkg, confirm with password or Touch ID (within about an hour of step 1)."
+            echo "3. The installer opens: Continue > Install."
+            echo
+            echo "## Установка"
+            echo
+            echo "Пакет не подписан Apple, поэтому в первый раз macOS его блокирует:"
+            echo
+            echo "1. Откройте IXAK.Installer.pkg. В предупреждении нажмите **«Готово»**, не «Переместить в Корзину»."
+            echo "2. Системные настройки > Конфиденциальность и безопасность > Безопасность: нажмите **«Все равно открыть»** рядом с IXAK.Installer.pkg и подтвердите паролем или Touch ID (в течение примерно часа после шага 1)."
+            echo "3. Откроется установщик: «Продолжить» > «Установить»."
+          } > "$NOTES_FILE"
           gh release create "build-$SHA" "build/IXAK Installer.pkg" \
             --title "Build $SHA" \
-            --notes "$(git log -1 --pretty=%s)"
+            --notes-file "$NOTES_FILE"
