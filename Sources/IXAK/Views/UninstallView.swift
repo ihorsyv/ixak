@@ -70,7 +70,7 @@ struct UninstallView: View {
             Button(language == .en ? "Cancel" : "Отмена", role: .cancel) {}
             Button(language == .en ? "Move" : "Переместить", role: .destructive) { performTrash() }
         } message: {
-            Text(language == .en ? "Items go to Trash, not permanent deletion." : "Файлы перемещаются в корзину, не удаляются безвозвратно.")
+            Text(confirmationMessage)
         }
     }
 
@@ -120,6 +120,7 @@ struct UninstallView: View {
                             } label: {
                                 BilingualLabel(en: "Trash App + Selected Leftovers", ru: "Удалить приложение и выбранные хвосты")
                             }
+                            .disabled(isScanningLeftovers)
                         }
                         .padding()
                     }
@@ -173,6 +174,29 @@ struct UninstallView: View {
         }
     }
 
+    /// Exactly what the Move button will touch: the count and the paths
+    /// (first few, then "and N more").
+    private var confirmationMessage: String {
+        var paths: [String] = []
+        switch mode {
+        case .app:
+            if let selectedApp { paths.append(selectedApp.url.path) }
+            paths += leftovers.filter(\.isSelected).map(\.url.path)
+        case .orphaned:
+            paths += orphaned.filter(\.isSelected).map(\.url.path)
+        }
+        let shownLimit = 10
+        var lines = paths.prefix(shownLimit).map { "- " + $0 }
+        if paths.count > shownLimit {
+            let rest = paths.count - shownLimit
+            lines.append(language == .en ? "and \(rest) more" : "и ещё \(rest)")
+        }
+        let header = language == .en
+            ? "\(paths.count) items will be moved to Trash (not deleted permanently):"
+            : "В корзину будет перемещено объектов: \(paths.count) (не безвозвратно):"
+        return ([header] + lines).joined(separator: "\n")
+    }
+
     private func failureReason(_ failures: [URL: Error]) -> String {
         failures.values.first?.localizedDescription ?? "?"
     }
@@ -184,7 +208,7 @@ struct UninstallView: View {
 
     private func loadApps() {
         Task {
-            let result = await Task.detached { UninstallerScanner.installedApps() }.value
+            let result = await Task.detached { UninstallerScanner.standard.installedApps() }.value
             await MainActor.run { apps = result }
         }
     }
@@ -194,8 +218,11 @@ struct UninstallView: View {
         leftovers = []
         isScanningLeftovers = true
         Task {
-            let result = await Task.detached { UninstallerScanner.leftovers(for: app) }.value
+            let result = await Task.detached { UninstallerScanner.standard.leftovers(for: app) }.value
             await MainActor.run {
+                // A slower scan of a previously clicked app must not
+                // replace the list shown for the app selected now.
+                guard selectedApp?.id == app.id else { return }
                 leftovers = result
                 isScanningLeftovers = false
             }
@@ -206,7 +233,7 @@ struct UninstallView: View {
         isScanningOrphaned = true
         if clearResult { lastResult = nil }
         Task {
-            let result = await Task.detached { UninstallerScanner.orphanedLeftovers() }.value
+            let result = await Task.detached { UninstallerScanner.standard.orphanedLeftovers() }.value
             await MainActor.run {
                 orphaned = result
                 isScanningOrphaned = false
@@ -220,18 +247,25 @@ struct UninstallView: View {
             guard let app = selectedApp else { return }
             let selectedLeftovers = leftovers.filter(\.isSelected)
             Task {
-                var failureCount = 0
                 do {
                     try await Task.detached { try UninstallerScanner.moveAppToTrash(app) }.value
                 } catch {
-                    failureCount += 1
+                    // The app is still there, so its leftovers are still in
+                    // use: leave them alone and say why nothing happened.
+                    let reason = error.localizedDescription
+                    await MainActor.run {
+                        lastResult = BilingualText(
+                            en: "Could not move \(app.name) to Trash, leftovers left untouched: \(reason)",
+                            ru: "Не удалось переместить \(app.name) в корзину, хвосты не тронуты: \(reason)"
+                        )
+                    }
+                    return
                 }
                 let failures = await Task.detached { UninstallerScanner.moveToTrash(selectedLeftovers) }.value
-                let totalFailures = failureCount + failures.count
                 await MainActor.run {
-                    lastResult = totalFailures == 0
-                        ? BilingualText(en: "Removed \(app.name) and \(selectedLeftovers.count) leftovers", ru: "Удалено \(app.name) и \(selectedLeftovers.count) хвостов")
-                        : BilingualText(en: "\(totalFailures) items failed: \(failureReason(failures))", ru: "Не удалось удалить: \(totalFailures) (\(failureReason(failures)))")
+                    lastResult = failures.isEmpty
+                        ? BilingualText(en: "Removed \(app.name) and \(selectedLeftovers.count) leftovers", ru: "Удалено \(app.name) и хвостов: \(selectedLeftovers.count)")
+                        : BilingualText(en: "\(app.name) moved to Trash; \(failures.count) leftovers failed: \(failureReason(failures))", ru: "\(app.name) в корзине; не удалось переместить хвостов: \(failures.count) (\(failureReason(failures)))")
                     selectedApp = nil
                     leftovers = []
                     loadApps()

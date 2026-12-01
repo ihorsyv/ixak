@@ -16,7 +16,8 @@ struct LeftoverItem: Identifiable {
     let id = UUID()
     let url: URL
     let sizeBytes: Int64
-    var isSelected: Bool = true
+    /// Nothing is pre-selected: the user ticks each item deliberately.
+    var isSelected: Bool = false
 
     var sizeFormatted: String {
         ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
@@ -27,37 +28,71 @@ struct LeftoverItem: Identifiable {
 /// across ~/Library - and separately, files that look like app leftovers
 /// but whose owning app isn't installed anywhere IXAK can see: leftovers
 /// from a past uninstall that only dragged the .app to Trash.
-enum UninstallerScanner {
-    private static func leftoverDirectories() -> [URL] {
+///
+/// Directories are injected so tests can run against temporary folders
+/// instead of the real ~/Library; the app uses `standard`.
+struct UninstallerScanner: Sendable {
+    /// Folders whose apps the user may uninstall.
+    let appDirectories: [URL]
+    /// Folders whose apps are only used to know which bundle IDs are
+    /// installed (orphan check) and are never offered for removal.
+    let systemAppDirectories: [URL]
+    let leftoverDirectories: [URL]
+
+    static let standard: UninstallerScanner = {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        return [
-            home.appendingPathComponent("Library/Caches"),
-            home.appendingPathComponent("Library/Application Support"),
-            home.appendingPathComponent("Library/Preferences"),
-            home.appendingPathComponent("Library/Saved Application State"),
-            home.appendingPathComponent("Library/Logs"),
-            home.appendingPathComponent("Library/Containers"),
-            home.appendingPathComponent("Library/WebKit"),
-            home.appendingPathComponent("Library/HTTPStorages"),
-        ]
+        let library = home.appendingPathComponent("Library")
+        return UninstallerScanner(
+            appDirectories: [
+                URL(fileURLWithPath: "/Applications"),
+                home.appendingPathComponent("Applications"),
+            ],
+            systemAppDirectories: [URL(fileURLWithPath: "/System/Applications")],
+            leftoverDirectories: [
+                "Caches", "Application Support", "Preferences", "Saved Application State",
+                "Logs", "Containers", "WebKit", "HTTPStorages",
+            ].map { library.appendingPathComponent($0) }
+        )
+    }()
+
+    /// Apple's own apps (com.apple.*) are never offered: their ~/Library
+    /// data is often shared with system services. This also hides Apple's
+    /// App Store apps (Xcode, Pages, ...) - remove those via Finder.
+    static func isProtected(bundleID: String?) -> Bool {
+        bundleID?.lowercased().hasPrefix("com.apple.") == true
     }
 
-    private static func appDirectories() -> [URL] {
-        [
-            URL(fileURLWithPath: "/Applications"),
-            URL(fileURLWithPath: "/System/Applications"),
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications"),
-        ]
+    /// True when a ~/Library entry name belongs to the app: it equals the
+    /// bundle ID or extends it at a dot boundary ("com.foo.app.plist",
+    /// "com.foo.app.savedState"), or it is exactly the app's name (with or
+    /// without an extension). No substring matching: "tv" must not match
+    /// "tvOS-sim", and "com.foo.app" must not match "com.foo.application".
+    static func entry(named fileName: String, belongsTo app: InstalledApp) -> Bool {
+        let file = fileName.lowercased()
+        if let id = app.bundleID?.lowercased(), !id.isEmpty {
+            if file == id || file.hasPrefix(id + ".") { return true }
+        }
+        let name = app.name.lowercased()
+        guard !name.isEmpty else { return false }
+        if file == name { return true }
+        let stem = (file as NSString).deletingPathExtension
+        return stem != file && stem == name
     }
 
-    static func installedApps() -> [InstalledApp] {
+    /// Removable apps only: nothing from the system app folders and
+    /// nothing with a com.apple.* bundle ID.
+    func installedApps() -> [InstalledApp] {
         let fm = FileManager.default
         var apps: [InstalledApp] = []
-        for dir in appDirectories() {
+        for dir in appDirectories {
             guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for url in entries where url.pathExtension == "app" {
                 let bundleID = Bundle(url: url)?.bundleIdentifier
-                let name = fm.displayName(atPath: url.path)
+                guard !Self.isProtected(bundleID: bundleID) else { continue }
+                // displayName keeps ".app" when Finder shows all extensions;
+                // exact-name matching needs the bare name.
+                var name = fm.displayName(atPath: url.path)
+                if name.lowercased().hasSuffix(".app") { name = String(name.dropLast(4)) }
                 let size = FileSizeUtil.directorySize(at: url) ?? 0
                 apps.append(InstalledApp(url: url, name: name, bundleID: bundleID, sizeBytes: size))
             }
@@ -67,10 +102,10 @@ enum UninstallerScanner {
 
     /// Same enumeration as `installedApps()` but skips `FileSizeUtil.directorySize`
     /// (a full recursive disk walk per app) - for callers that only need bundle IDs.
-    private static func installedBundleIDs() -> Set<String> {
+    private func installedBundleIDs() -> Set<String> {
         let fm = FileManager.default
         var ids = Set<String>()
-        for dir in appDirectories() {
+        for dir in appDirectories + systemAppDirectories {
             guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for url in entries where url.pathExtension == "app" {
                 if let bundleID = Bundle(url: url)?.bundleIdentifier?.lowercased() {
@@ -81,14 +116,12 @@ enum UninstallerScanner {
         return ids
     }
 
-    /// Entries under the leftover directories whose name references the
-    /// app's bundle identifier or display name.
-    static func leftovers(for app: InstalledApp) -> [LeftoverItem] {
-        let needles = [app.bundleID, app.name].compactMap { $0?.lowercased() }.filter { !$0.isEmpty }
-        guard !needles.isEmpty else { return [] }
-
-        return scanLeftoverDirectories { stemLower in
-            needles.contains { stemLower.contains($0) }
+    /// Entries under the leftover directories that belong to the app by
+    /// bundle ID or exact name - see `entry(named:belongsTo:)`.
+    func leftovers(for app: InstalledApp) -> [LeftoverItem] {
+        guard !Self.isProtected(bundleID: app.bundleID) else { return [] }
+        return scanLeftoverDirectories { url in
+            Self.entry(named: url.lastPathComponent, belongsTo: app)
         }
     }
 
@@ -107,17 +140,18 @@ enum UninstallerScanner {
     ///   "com.microsoft.autoupdate.fba" next to the app's
     ///   "com.microsoft.autoupdate2") - an exact-ID match alone would flag
     ///   live helper data from an app that's still installed.
-    static func orphanedLeftovers() -> [LeftoverItem] {
+    func orphanedLeftovers() -> [LeftoverItem] {
         let installedIDs = installedBundleIDs()
-        let installedVendorPrefixes = Set(installedIDs.compactMap(vendorPrefix))
+        let installedVendorPrefixes = Set(installedIDs.compactMap(Self.vendorPrefix))
         guard let bundleIDPattern = try? NSRegularExpression(pattern: #"^[a-z0-9]+(\.[a-z0-9-]+){2,}$"#) else { return [] }
 
-        return scanLeftoverDirectories { stemLower in
+        return scanLeftoverDirectories { url in
+            let stemLower = url.deletingPathExtension().lastPathComponent.lowercased()
             guard !stemLower.hasPrefix("com.apple.") else { return false }
             let range = NSRange(stemLower.startIndex..., in: stemLower)
             guard bundleIDPattern.firstMatch(in: stemLower, range: range) != nil else { return false }
             if installedIDs.contains(stemLower) { return false }
-            if let prefix = vendorPrefix(of: stemLower), installedVendorPrefixes.contains(prefix) { return false }
+            if let prefix = Self.vendorPrefix(of: stemLower), installedVendorPrefixes.contains(prefix) { return false }
             return true
         }
     }
@@ -128,16 +162,15 @@ enum UninstallerScanner {
         return "\(parts[0]).\(parts[1])"
     }
 
-    private static func scanLeftoverDirectories(matching predicate: (String) -> Bool) -> [LeftoverItem] {
+    private func scanLeftoverDirectories(matching predicate: (URL) -> Bool) -> [LeftoverItem] {
         let fm = FileManager.default
         var results: [LeftoverItem] = []
         var seenPaths = Set<String>()
 
-        for dir in leftoverDirectories() {
+        for dir in leftoverDirectories {
             guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for url in entries {
-                let stemLower = url.deletingPathExtension().lastPathComponent.lowercased()
-                guard predicate(stemLower), seenPaths.insert(url.path).inserted else { continue }
+                guard predicate(url), seenPaths.insert(url.path).inserted else { continue }
                 let size = FileSizeUtil.directorySize(at: url) ?? 0
                 results.append(LeftoverItem(url: url, sizeBytes: size))
             }

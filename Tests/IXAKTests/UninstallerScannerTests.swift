@@ -1,0 +1,121 @@
+import Foundation
+import XCTest
+@testable import IXAK
+
+/// Runs against a throwaway folder tree - never the real ~/Library or /Applications.
+final class UninstallerScannerTests: XCTestCase {
+    private var root: URL!
+    private var scanner: UninstallerScanner!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("IXAKTests-\(UUID().uuidString)")
+        let dirs = ["Applications", "SystemApplications", "Library/Caches", "Library/Preferences", "Library/Containers"]
+        for dir in dirs {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
+        }
+        scanner = UninstallerScanner(
+            appDirectories: [root.appendingPathComponent("Applications")],
+            systemAppDirectories: [root.appendingPathComponent("SystemApplications")],
+            leftoverDirectories: ["Caches", "Preferences", "Containers"].map {
+                root.appendingPathComponent("Library").appendingPathComponent($0)
+            }
+        )
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    @discardableResult
+    private func makeApp(_ name: String, bundleID: String, in dir: String = "Applications") throws -> URL {
+        let app = root.appendingPathComponent(dir).appendingPathComponent("\(name).app")
+        let contents = app.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let plist: [String: Any] = ["CFBundleIdentifier": bundleID, "CFBundleName": name, "CFBundlePackageType": "APPL"]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: contents.appendingPathComponent("Info.plist"))
+        return app
+    }
+
+    private func touch(_ relative: String, directory: Bool = false) throws {
+        let url = root.appendingPathComponent("Library").appendingPathComponent(relative)
+        if directory {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } else {
+            try Data("x".utf8).write(to: url)
+        }
+    }
+
+    private func leftoverNames(for name: String, bundleID: String?) -> Set<String> {
+        let app = InstalledApp(url: root.appendingPathComponent("Applications/\(name).app"), name: name, bundleID: bundleID, sizeBytes: 0)
+        return Set(scanner.leftovers(for: app).map(\.url.lastPathComponent))
+    }
+
+    func testShortNameMatchesOnlyExactName() throws {
+        try touch("Caches/TV", directory: true)
+        try touch("Caches/tvOS-sim", directory: true)
+        try touch("Caches/com.example.tvguide", directory: true)
+        try touch("Preferences/MyTVApp.plist")
+
+        XCTAssertEqual(leftoverNames(for: "TV", bundleID: "com.example.tv"), ["TV"])
+    }
+
+    func testBundleIDMatchesOnDotBoundaryOnly() throws {
+        try touch("Caches/com.foo.app", directory: true)
+        try touch("Preferences/com.foo.app.plist")
+        try touch("Containers/com.foo.app.helper", directory: true)
+        try touch("Caches/com.foo.application", directory: true)
+        try touch("Preferences/com.foo.apps.plist")
+        try touch("Caches/xcom.foo.app", directory: true)
+
+        XCTAssertEqual(
+            leftoverNames(for: "Foo", bundleID: "com.foo.app"),
+            ["com.foo.app", "com.foo.app.plist", "com.foo.app.helper"]
+        )
+    }
+
+    func testNameMatchIsExactWithOrWithoutExtension() throws {
+        try touch("Caches/Slack", directory: true)
+        try touch("Preferences/Slack.plist")
+        try touch("Caches/SlackHelper", directory: true)
+        try touch("Caches/Slack Beta", directory: true)
+
+        XCTAssertEqual(leftoverNames(for: "Slack", bundleID: nil), ["Slack", "Slack.plist"])
+    }
+
+    func testNothingIsPreselected() throws {
+        try touch("Caches/com.foo.app", directory: true)
+        try touch("Caches/com.gone.vendor.app", directory: true)
+        let app = InstalledApp(url: root.appendingPathComponent("Applications/Foo.app"), name: "Foo", bundleID: "com.foo.app", sizeBytes: 0)
+
+        let leftovers = scanner.leftovers(for: app)
+        let orphans = scanner.orphanedLeftovers()
+        XCTAssertFalse(leftovers.isEmpty)
+        XCTAssertFalse(orphans.isEmpty)
+        XCTAssertTrue((leftovers + orphans).allSatisfy { !$0.isSelected })
+    }
+
+    func testSystemAndAppleAppsAreNotOffered() throws {
+        try makeApp("Mail", bundleID: "com.apple.mail", in: "SystemApplications")
+        try makeApp("Pages", bundleID: "com.apple.iWork.Pages")
+        try makeApp("Foo", bundleID: "com.foo.app")
+
+        // Also holds when Finder shows all extensions (displayName "Foo.app").
+        XCTAssertEqual(scanner.installedApps().map(\.name), ["Foo"])
+    }
+
+    func testAppleBundleIDYieldsNoLeftovers() throws {
+        try touch("Caches/com.apple.mail", directory: true)
+        try touch("Caches/Mail", directory: true)
+
+        XCTAssertEqual(leftoverNames(for: "Mail", bundleID: "com.apple.mail"), [])
+    }
+
+    func testOrphanCheckStillKnowsSystemAppIDs() throws {
+        try makeApp("Thing", bundleID: "org.vendor.thing", in: "SystemApplications")
+        try touch("Preferences/org.vendor.thing.plist")
+
+        XCTAssertTrue(scanner.orphanedLeftovers().isEmpty)
+    }
+}

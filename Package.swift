@@ -11,6 +11,10 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("SwiftUI")
             ]
+        ),
+        .testTarget(
+            name: "IXAKTests",
+            dependencies: ["IXAK"]
         )
     ]
 )
