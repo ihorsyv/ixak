@@ -10,52 +10,34 @@ struct BatteryView: View {
         Form {
             if let battery {
                 Section {
-                    LabeledContent {
-                        BilingualLabel(battery.condition)
-                    } label: {
-                        BilingualLabel(en: "Condition", ru: "Состояние")
+                    row(en: "Condition", ru: "Состояние") {
+                        battery.health.map { BilingualLabel($0.text) }
                     }
-                    LabeledContent {
-                        Text(String(format: "%.1f%%", battery.healthPercent))
-                    } label: {
-                        BilingualLabel(en: "Health", ru: "Износ")
+                    row(en: "Maximum Capacity", ru: "Максимальная ёмкость") {
+                        battery.maxCapacityPercent.map { Text(String(format: "%.1f%%", $0)) }
                     }
-                    LabeledContent {
-                        Text("\(battery.cycleCount)")
-                    } label: {
-                        BilingualLabel(en: "Cycle Count", ru: "Циклы заряда")
+                    row(en: "Cycle Count", ru: "Циклы заряда") {
+                        battery.cycleCount.map { Text("\($0)") }
                     }
-                    LabeledContent {
-                        Text("\(battery.designCapacity) mAh")
-                    } label: {
-                        BilingualLabel(en: "Design Capacity", ru: "Проектная ёмкость")
+                    row(en: "Design Capacity", ru: "Проектная ёмкость") {
+                        battery.designCapacity.map { Text("\($0) mAh") }
                     }
-                    LabeledContent {
-                        Text("\(battery.maxCapacity) mAh")
-                    } label: {
-                        BilingualLabel(en: "Current Max Capacity", ru: "Текущая максимальная ёмкость")
+                    row(en: "Current Max Capacity", ru: "Текущая максимальная ёмкость") {
+                        battery.maxCapacity.map { Text("\($0) mAh") }
                     }
                 } header: {
                     BilingualLabel(en: "Health", ru: "Здоровье")
                 }
 
                 Section {
-                    LabeledContent {
-                        Text(String(format: "%.0f%%", battery.chargePercent))
-                    } label: {
-                        BilingualLabel(en: "Charge", ru: "Заряд")
+                    row(en: "Charge", ru: "Заряд") {
+                        battery.chargePercent.map { Text("\($0)%") }
                     }
-                    LabeledContent {
-                        BilingualLabel(en: battery.isCharging ? "Yes" : "No", ru: battery.isCharging ? "Да" : "Нет")
-                    } label: {
-                        BilingualLabel(en: "Charging", ru: "Заряжается")
+                    row(en: "Charging", ru: "Заряжается") {
+                        battery.isCharging.map { BilingualLabel(en: $0 ? "Yes" : "No", ru: $0 ? "Да" : "Нет") }
                     }
-                    if let temp = battery.temperatureCelsius {
-                        LabeledContent {
-                            Text(String(format: "%.1f°C", temp))
-                        } label: {
-                            BilingualLabel(en: "Temperature", ru: "Температура")
-                        }
+                    row(en: "Temperature", ru: "Температура") {
+                        battery.temperatureCelsius.map { Text(String(format: "%.1f°C", $0)) }
                     }
                 } header: {
                     BilingualLabel(en: "Live Status", ru: "Текущее состояние")
@@ -113,17 +95,38 @@ struct BatteryView: View {
         }
     }
 
-    private func recommendation(for battery: BatteryInfo) -> BilingualText? {
-        if battery.condition.en == "Service Recommended" {
-            return BilingualText(
-                en: "Apple reports a permanent fault - book a Genius Bar / authorized service appointment.",
-                ru: "Apple сообщает о постоянной неисправности - обратитесь в авторизованный сервис."
-            )
+    /// A labeled row; a value macOS didn't report shows as "No data", not 0.
+    private func row<V: View>(en: String, ru: String, @ViewBuilder value: () -> V?) -> some View {
+        LabeledContent {
+            if let content = value() {
+                content
+            } else {
+                BilingualLabel(en: "No data", ru: "Нет данных").foregroundStyle(.secondary)
+            }
+        } label: {
+            BilingualLabel(en: en, ru: ru)
         }
-        if battery.healthPercent < 80 {
+    }
+
+    private func recommendation(for battery: BatteryInfo) -> BilingualText? {
+        switch battery.health {
+        case .serviceRecommended, .permanentFailure:
             return BilingualText(
-                en: "Battery health is below 80% - expect reduced runtime; consider a battery replacement.",
-                ru: "Износ батареи выше 20% - время работы заметно снижено, стоит задуматься о замене."
+                en: "macOS recommends battery service - contact Apple or an authorized service provider.",
+                ru: "macOS рекомендует обслуживание батареи - обратитесь в Apple или авторизованный сервис."
+            )
+        case .poor:
+            return BilingualText(
+                en: "macOS rates battery health as poor - consider a battery replacement.",
+                ru: "macOS оценивает состояние батареи как плохое - стоит задуматься о замене."
+            )
+        default:
+            break
+        }
+        if let percent = battery.maxCapacityPercent, percent < 80 {
+            return BilingualText(
+                en: "Maximum capacity is below 80% - expect reduced runtime; consider a battery replacement.",
+                ru: "Максимальная ёмкость ниже 80% - время работы заметно снижено, стоит задуматься о замене."
             )
         }
         if let temp = battery.temperatureCelsius, temp > 40 {
@@ -133,6 +136,20 @@ struct BatteryView: View {
             )
         }
         return nil
+    }
+}
+
+extension BatteryHealth {
+    /// Same wording as macOS System Settings where one exists.
+    var text: BilingualText {
+        switch self {
+        case .good: BilingualText(en: "Normal", ru: "В норме")
+        case .fair: BilingualText(en: "Fair", ru: "Удовлетворительное")
+        case .poor: BilingualText(en: "Poor", ru: "Плохое")
+        case .serviceRecommended: BilingualText(en: "Service Recommended", ru: "Рекомендуется обслуживание")
+        case .permanentFailure: BilingualText(en: "Permanent Failure", ru: "Постоянная неисправность")
+        case .other(let raw): BilingualText(en: raw, ru: raw)
+        }
     }
 }
 
