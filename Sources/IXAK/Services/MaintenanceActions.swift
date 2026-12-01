@@ -48,9 +48,11 @@ enum MaintenanceActions {
         process.standardOutput = pipe
         process.standardError = pipe
         try process.run()
-        process.waitUntilExit()
-
+        // Drain the pipe before waiting: a child that writes more than the
+        // pipe buffer (~64 KB) blocks until someone reads, so waiting first
+        // would deadlock both sides.
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
         let output = String(data: data, encoding: .utf8) ?? ""
         guard process.terminationStatus == 0 else {
             throw NSError(

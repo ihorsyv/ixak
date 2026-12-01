@@ -63,8 +63,11 @@ enum AutostartScanner {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
             process.arguments = ["unload", item.url.path]
-            try? process.run()
-            process.waitUntilExit()
+            // waitUntilExit() on a process that never launched raises an
+            // Objective-C exception, so only wait when run() succeeded.
+            if (try? process.run()) != nil {
+                process.waitUntilExit()
+            }
 
             do {
                 try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
