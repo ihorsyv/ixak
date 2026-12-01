@@ -96,6 +96,17 @@ final class UninstallerScannerTests: XCTestCase {
         )
     }
 
+    func testHelperChainsAndCompoundSuffixesStayWithApp() throws {
+        try touch("Caches/com.foo.app.helper.Renderer", directory: true)
+        try touch("Preferences/com.foo.app.helper.GPU.plist")
+        try touch("Preferences/com.foo.app.plist.lockfile")
+
+        XCTAssertEqual(
+            leftoverNames(for: "Foo", bundleID: "com.foo.app"),
+            ["com.foo.app.helper.Renderer", "com.foo.app.helper.GPU.plist", "com.foo.app.plist.lockfile"]
+        )
+    }
+
     func testEntryOfAnotherInstalledAppIsLeftAlone() throws {
         try makeApp("Foo", bundleID: "com.foo.app")
         try makeApp("Foo Pro", bundleID: "com.foo.app.pro")

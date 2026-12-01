@@ -70,21 +70,23 @@ struct UninstallerScanner: Sendable {
     }
 
     /// Extensions macOS puts after a bundle ID in ~/Library file names.
-    private static let knownExtensions: Set<String> = ["plist", "savedstate", "binarycookies"]
+    private static let knownExtensions: Set<String> = ["plist", "savedstate", "binarycookies", "lockfile"]
     /// A bundle ID extended by one of these is a separately installed
     /// edition of the app, not part of it.
     private static let editionSuffixes: Set<String> = ["alpha", "beta", "canary", "dev", "nightly"]
 
-    /// "com.foo.app" itself, optionally followed by one helper component
-    /// ("com.foo.app.helper") and/or a known extension. Longer tails
-    /// ("com.google.chrome.for.testing") are treated as another app.
+    /// "com.foo.app" itself, optionally followed by one component or a
+    /// "helper..." chain ("com.foo.app.helper.renderer") and/or known
+    /// extensions. Other long tails ("com.google.chrome.for.testing") are
+    /// treated as another app.
     private static func fileName(_ file: String, matchesBundleID id: String) -> Bool {
         if file == id { return true }
         guard file.hasPrefix(id + ".") else { return false }
         var tail = file.dropFirst(id.count + 1).split(separator: ".", omittingEmptySubsequences: false).map(String.init)
-        if let last = tail.last, knownExtensions.contains(last) { tail.removeLast() }
-        guard tail.count <= 1 else { return false }
-        return tail.first.map { !editionSuffixes.contains($0) } ?? true
+        while let last = tail.last, knownExtensions.contains(last) { tail.removeLast() }
+        guard let first = tail.first else { return true }
+        if first == "helper" { return true }
+        return tail.count == 1 && !editionSuffixes.contains(first)
     }
 
     /// True when a ~/Library entry name belongs to the app: it matches the
