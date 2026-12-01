@@ -56,7 +56,13 @@ struct UninstallerScanner: Sendable {
                 "Caches", "Application Support", "Preferences", "Saved Application State",
                 "Logs", "Containers", "WebKit", "HTTPStorages",
             ].map { library.appendingPathComponent($0) },
-            isKnownToSystem: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+            // A copy still sitting in the Trash doesn't count as installed.
+            isKnownToSystem: { id in
+                NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id).contains {
+                    FileManager.default.fileExists(atPath: $0.path)
+                        && !$0.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+                }
+            }
         )
     }()
 
