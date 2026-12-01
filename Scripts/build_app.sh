@@ -25,14 +25,31 @@ mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
 if [ "$UNIVERSAL" -eq 1 ]; then
-    swift build -c "$CONFIG" --arch arm64 --arch x86_64
-    BIN_PATH=$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)
-    cp "$BIN_PATH/IXAK" "$APP_DIR/Contents/MacOS/IXAK"
+    # One build per architecture, joined with lipo. A single
+    # "swift build --arch arm64 --arch x86_64" on Xcode 27 records the
+    # deployment target (13.0) as the SDK version, which makes macOS run the
+    # app in its old-appearance compatibility mode.
+    MIN_MACOS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" Resources/Info.plist)
+    SLICES=()
+    for ARCH in arm64 x86_64; do
+        FLAGS=(-c "$CONFIG" --build-system native --triple "$ARCH-apple-macosx$MIN_MACOS")
+        swift build "${FLAGS[@]}"
+        SLICES+=("$(swift build "${FLAGS[@]}" --show-bin-path)/IXAK")
+    done
+    lipo -create "${SLICES[@]}" -output "$APP_DIR/Contents/MacOS/IXAK"
     echo "Universal binary: $(lipo -archs "$APP_DIR/Contents/MacOS/IXAK")"
 else
     swift build -c "$CONFIG"
     BIN_PATH=$(swift build -c "$CONFIG" --show-bin-path)
     cp "$BIN_PATH/IXAK" "$APP_DIR/Contents/MacOS/IXAK"
+fi
+
+# Fail loudly if the recorded SDK version is not the SDK we built with.
+SDK_VERSION=$(xcrun --sdk macosx --show-sdk-version)
+STAMPED=$(vtool -show-build "$APP_DIR/Contents/MacOS/IXAK" | awk '$1 == "sdk" { print $2 }' | sort -u)
+if [ "$STAMPED" != "$SDK_VERSION" ]; then
+    echo "error: binary records SDK '$STAMPED', expected '$SDK_VERSION'" >&2
+    exit 1
 fi
 
 cp "Resources/Info.plist" "$APP_DIR/Contents/Info.plist"

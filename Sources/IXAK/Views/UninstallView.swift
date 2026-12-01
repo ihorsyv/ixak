@@ -66,7 +66,10 @@ struct UninstallView: View {
             if let lastResult {
                 BilingualLabel(lastResult)
                     .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                    // No fixedSize: it made this text report an enormous
+                    // height during window sizing and pushed the whole
+                    // section off screen.
+                    .frame(maxWidth: .infinity)
                     .padding([.horizontal, .bottom], 8)
             }
         }

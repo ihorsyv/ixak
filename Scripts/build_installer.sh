@@ -55,7 +55,22 @@ pkgbuild \
     --identifier "$IDENTIFIER" \
     --version "$VERSION" \
     --install-location / \
-    "$STAGING/IXAK Installer.pkg"
+    "$STAGING/component.pkg"
+
+# Wrap it in a distribution package only to get "must-close": Installer.app
+# asks to quit a running IXAK before replacing it, with no install scripts.
+DISTRIBUTION="$STAGING/distribution.xml"
+APP_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Resources/Info.plist)
+productbuild --synthesize --package "$STAGING/component.pkg" "$DISTRIBUTION"
+sed -i '' "s|</installer-gui-script>|    <title>IXAK</title>\
+    <pkg-ref id=\"$IDENTIFIER\">\
+        <must-close>\
+            <app id=\"$APP_ID\"/>\
+        </must-close>\
+    </pkg-ref>\
+</installer-gui-script>|" "$DISTRIBUTION"
+grep -q "<must-close>" "$DISTRIBUTION" || { echo "error: must-close was not added" >&2; exit 1; }
+productbuild --distribution "$DISTRIBUTION" --package-path "$STAGING" "$STAGING/IXAK Installer.pkg"
 
 cp "$STAGING/IXAK Installer.pkg" "$OUT"
 

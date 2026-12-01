@@ -74,6 +74,8 @@ The package is not signed with an Apple Developer certificate (ad-hoc only), so 
 
 Only allow a package you downloaded yourself from this repository's Releases page. Optional check: the release page lists each file's `sha256`; `shasum -a 256 ~/Downloads/IXAK.Installer.pkg` must print the same value. It confirms the file arrived intact from GitHub, not who built it.
 
+If IXAK is running, the installer asks to close it before replacing the app.
+
 The package has no install scripts: `IXAK.app` is signed ad-hoc and checked with `codesign --verify` at build time, so nothing runs with admin rights after it is copied to `/Applications`.
 
 ## Requirements
