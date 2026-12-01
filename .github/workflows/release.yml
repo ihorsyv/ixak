@@ -1,20 +1,22 @@
 name: Release
 
-# Builds the .pkg installer and publishes it as a GitHub Release on every
-# push to main, tagged build-<shortsha>. The app's "Install Update" button
-# (Sources/IXAK/Services/UpdateChecker.swift) reads /releases/latest to find
-# the newest .pkg - no extra setup needed here beyond this workflow existing.
+# Builds the .pkg installer and publishes it as a GitHub Release tagged
+# build-<shortsha>. Runs only when started by hand (Actions -> Release ->
+# Run workflow), so commits that don't change the app don't turn into
+# "updates". The app's "Check for Updates" button
+# (Sources/IXAK/Services/UpdateChecker.swift) reads /releases/latest and only
+# links to the release page - it never downloads or installs the .pkg.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   release:
+    # "Run workflow" can be started from any branch; only main may become
+    # the release that installed copies are offered.
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4

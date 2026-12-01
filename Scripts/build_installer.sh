@@ -2,9 +2,9 @@
 # Builds a standard macOS .pkg installer for IXAK.app: a single file that
 # survives Telegram/AirDrop transfer intact (no folder/zip round trip to
 # lose permissions in), opens in the familiar Installer.app wizard, and
-# installs to /Applications. The postinstall script (Scripts/pkg-scripts)
-# clears quarantine, restores +x and re-signs ad-hoc, then adds a Desktop
-# shortcut for the logged-in user - no Terminal needed on the other end.
+# installs to /Applications. The package has no install scripts: the app is
+# signed ad-hoc and verified below before packaging, so nothing needs to
+# run as root after the Installer copies it - no Terminal needed either.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,9 +42,8 @@ rm -f "$OUT"
 # relocatable by default: if Launch Services already knows a bundle with
 # this identifier anywhere on disk (e.g. a copy run directly from this
 # very build/ folder during development), the installer silently
-# redirects the install there instead of /Applications - postinstall then
-# operates on a hardcoded /Applications/IXAK.app that was never written,
-# and fails on every step. Forcing BundleIsRelocatable off makes the
+# redirects the install there instead of /Applications, leaving the old
+# copy in /Applications untouched. Forcing BundleIsRelocatable off makes the
 # payload always land at the path the package actually declares.
 COMPONENT_PLIST="$STAGING/component.plist"
 pkgbuild --analyze --root "$PKGROOT" "$COMPONENT_PLIST"
@@ -53,7 +52,6 @@ pkgbuild --analyze --root "$PKGROOT" "$COMPONENT_PLIST"
 pkgbuild \
     --root "$PKGROOT" \
     --component-plist "$COMPONENT_PLIST" \
-    --scripts Scripts/pkg-scripts \
     --identifier "$IDENTIFIER" \
     --version "$VERSION" \
     --install-location / \
