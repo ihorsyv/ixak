@@ -40,7 +40,7 @@ extension Tool {
                 switch lib.state {
                 case .done:
                     let t = lib.result.totalSaving()
-                    return PhotoScanner.localKnown
+                    return lib.result.localKnown
                         ? "Кандидаты на удаление: до \(formatBytes(t.local)) на iPhone"
                         : "Кандидаты на удаление: до \(formatBytes(t.total))"
                 case .scanning(let p): return "Сканирование \(Int(p * 100))%"

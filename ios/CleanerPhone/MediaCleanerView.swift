@@ -47,8 +47,8 @@ struct MediaCleanerView: View {
                     }
                 } footer: {
                     if case .done = lib.state {
-                        Text((PhotoScanner.localKnown ? "Справа крупно: сколько освободится на iPhone. Мелко: полный размер вместе с копиями в iCloud. " : "")
-                             + (PhotoScanner.sharedKnown ? "Файлы общей медиатеки в похожих не учитываются. " : "")
+                        Text((lib.result.localKnown ? "Справа крупно: сколько освободится на iPhone. Мелко: полный размер вместе с копиями в iCloud. " : "")
+                             + (PhotoScanner.sharedKnown ? "Значок с двумя людьми в категориях: файл в общей медиатеке, его удаление уберёт его у всех участников. " : "")
                              + "С включёнными Фото iCloud удаление стирает файл и из iCloud, и с других устройств. "
                              + CategoryView.recentlyDeletedNote)
                     }
@@ -68,7 +68,7 @@ struct MediaCleanerView: View {
             }
             Spacer()
             VStack(alignment: .trailing) {
-                if PhotoScanner.localKnown {
+                if lib.result.localKnown {
                     Text(formatBytes(s.local))
                     Text("всего \(formatBytes(s.total))").font(.caption).foregroundStyle(.secondary)
                 } else {

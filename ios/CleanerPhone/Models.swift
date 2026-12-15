@@ -6,6 +6,7 @@ struct Item: Identifiable, Hashable {
     let localBytes: Int64 // сколько из этого лежит на самом iPhone
     var shared = false     // лежит в общей медиатеке iCloud
     var sizeKnown = true   // iOS сообщила размер всех частей файла
+    var localKnown = false // iOS сообщила, какие части файла лежат на iPhone
 }
 
 struct ItemGroup: Identifiable {
@@ -44,6 +45,8 @@ struct ScanResult {
     var screenshots: [Item] = []
     var largeVideos: [Item] = []
     var unknownSizeVideos = 0   // iOS ещё не сообщила размер, проверить не смогли
+    /// Можно ли делить размер на «на iPhone» и «в iCloud». Если iOS не сообщает, показываем только полный.
+    var localKnown = false
 
     func groups(for c: Category) -> [ItemGroup] {
         switch c {
@@ -55,8 +58,8 @@ struct ScanResult {
 
     /// Кандидаты на удаление: в похожих без «лучшего» кадра каждой группы.
     private func candidates(for c: Category) -> [Item] {
-        // Похожие: как кнопка «Отметить все, кроме первого», без общих файлов. Это верхняя граница.
-        groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst().filter { !$0.shared }) : g.items }
+        // Похожие: как кнопка «Отметить все, кроме первого». Это верхняя граница.
+        groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst()) : g.items }
     }
     func saving(for c: Category) -> Saving {
         candidates(for: c).reduce(into: Saving()) { $0.total += $1.bytes; $0.local += $1.localBytes }

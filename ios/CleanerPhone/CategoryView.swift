@@ -28,9 +28,10 @@ struct CategoryView: View {
                         HStack {
                             Text("Группа \(g.id)").font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            // Явное действие пользователя: приложение само ничего не отмечает.
+                            // Явное действие пользователя: отмечаем всё, включая общие файлы.
+                            // Перед удалением общих приложение всё равно переспросит.
                             Button("Отметить все, кроме первого") {
-                                for item in g.items.dropFirst() where !item.shared { selected.insert(item.id) }
+                                for item in g.items.dropFirst() { selected.insert(item.id) }
                             }
                             .font(.caption)
                         }
@@ -82,7 +83,7 @@ struct CategoryView: View {
     @ViewBuilder private var bottomBar: some View {
         if !selectedItems.isEmpty {
             // Тот же смысл, что в списке категорий: сколько освободится на самом iPhone.
-            let bytes = selectedItems.reduce(Int64(0)) { $0 + (PhotoScanner.localKnown ? $1.localBytes : $1.bytes) }
+            let bytes = selectedItems.reduce(Int64(0)) { $0 + (lib.result.localKnown ? $1.localBytes : $1.bytes) }
             HStack {
                 Button(role: .destructive) {
                     if deleteWarnings.isEmpty { performDelete() } else { askDelete = true }

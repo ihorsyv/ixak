@@ -70,6 +70,8 @@ enum PhotoScanner {
             if i % 10 == 0 { progress(Double(photos.count + i) / Double(total)) }
         }
         result.largeVideos.sort { $0.bytes > $1.bytes }
+        let all = result.screenshots + result.largeVideos + result.similar.flatMap(\.items)
+        result.localKnown = all.contains(where: \.localKnown)
         progress(1)
         return result
     }
@@ -77,25 +79,27 @@ enum PhotoScanner {
     /// Размер оригинала и та его часть, что реально лежит на iPhone.
     /// При «Оптимизации хранилища» оригинал живёт только в iCloud, на телефоне его нет.
     static func makeItem(_ asset: PHAsset) -> Item {
-        var total: Int64 = 0, local: Int64 = 0, known = true
+        var total: Int64 = 0, local: Int64 = 0, known = true, localFlag = false
         for r in PHAssetResource.assetResources(for: asset) {
             if r.dataSize == nil { known = false }
             let size = Int64(r.dataSize ?? 0)   // публичный API iOS 27; nil = размер ещё неизвестен
             total += size
-            if localKnown, (privateValue(r, "locallyAvailable") as? Bool) == true { local += size }
+            // Проверяем у самого объекта: Photos отдаёт подклассы, и проверка по классу
+            // PHAssetResource ошибочно говорила, что свойства нет.
+            if let isLocal = privateValue(r, "locallyAvailable") as? Bool {
+                localFlag = true
+                if isLocal { local += size }
+            }
         }
         // Неизвестный размер честно 0, а не догадка: см. sizeKnown.
         return Item(id: asset.localIdentifier, bytes: known ? total : 0,
-                    localBytes: known ? (localKnown ? local : total) : 0,
-                    shared: isShared(asset), sizeKnown: known)
+                    localBytes: known ? (localFlag ? local : total) : 0,
+                    shared: isShared(asset), sizeKnown: known, localKnown: localFlag)
     }
 
-    /// Лежит ли файл на iPhone, знает только скрытое свойство. Если в новой iOS его нет,
-    /// приложение не делит размер на «на iPhone» и «в iCloud», а показывает только полный.
-    /// То же для общей медиатеки: без свойства iOS не сообщает, где лежит файл.
+    /// Общая медиатека: без скрытого свойства iOS не сообщает, где лежит файл.
+    /// (Признак «файл на iPhone» определяется по каждому файлу, см. ScanResult.localKnown.)
     static let sharedKnown = PHAsset.instancesRespond(to: NSSelectorFromString("participatesInLibraryScope"))
-
-    static let localKnown = PHAssetResource.instancesRespond(to: NSSelectorFromString("locallyAvailable"))
 
     /// Скрытые свойства через KVC. Без проверки responds(to:) отсутствующий ключ
     /// роняет приложение (NSUndefinedKeyException), с ней просто вернётся nil.

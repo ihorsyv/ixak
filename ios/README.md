@@ -10,13 +10,13 @@ Everything runs on the device. Nothing is sent anywhere.
 - **Screenshots**
 - **Large videos** (100 MB and up), biggest first. Videos whose size iOS has not reported yet are counted and listed as "not checked", not guessed.
 - Sizes are shown twice: what leaves this iPhone, and the full size including iCloud.
-- Files in the iCloud Shared Library get a badge and are left out of "tick all but the first". Deleting them asks first, since it removes them for every participant.
+- Files in the iCloud Shared Library get a badge. Deleting them asks first, since it removes them for every participant.
 
 Deleting moves files to Recently Deleted (30 days); the space on the iPhone comes back when that album is emptied, and the app says so. It asks again if a similar-photos group would lose every frame.
 
 ## Caveats
 
-- Two flags come from private properties, which would not pass App Store review: `participatesInLibraryScope` on `PHAsset` (Shared Library) and `locallyAvailable` on `PHAssetResource` (is the file on this iPhone). Both are checked with `responds(to:)` first. If a future iOS drops them, the app shows only the full size and says on screen that it cannot tell Shared Library files apart. File sizes use the public `dataSize` (iOS 27).
+- Two flags come from private properties, which would not pass App Store review: `participatesInLibraryScope` on `PHAsset` (Shared Library) and `locallyAvailable` on `PHAssetResource` (is the file on this iPhone). Both are checked with `responds(to:)` on each object (Photos returns private subclasses, so a class-level check is wrong). If a future iOS drops them, the app shows only the full size and says on screen that it cannot tell Shared Library files apart. File sizes use the public `dataSize` (iOS 27).
 - With limited photo access only the chosen photos are scanned; the app says so.
 - Similar photos are only compared with neighbours in time. A copy saved a month later is not found.
 
