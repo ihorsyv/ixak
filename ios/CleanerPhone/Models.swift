@@ -6,6 +6,11 @@ struct Item: Identifiable, Hashable {
     let localBytes: Int64 // сколько из этого лежит на самом iPhone
     var shared = false     // лежит в общей медиатеке iCloud
     var sizeKnown = true   // iOS сообщила размер всех частей файла
+    var localKnown = false // iOS сообщила, какие части файла лежат на iPhone (по всем его частям)
+    /// Сколько освободится на iPhone. Если iOS не сообщила, что где лежит, берём полный размер.
+    var freed: Int64 { localKnown ? localBytes : bytes }
+    /// Файл точно только в iCloud: значок облака и «в iCloud» только когда это известно.
+    var cloudOnly: Bool { localKnown && bytes > 0 && localBytes == 0 }
 }
 
 struct ItemGroup: Identifiable {
@@ -14,24 +19,26 @@ struct ItemGroup: Identifiable {
 }
 
 enum Category: String, CaseIterable, Identifiable {
-    case similar, screenshots, largeVideos
+    case duplicates, similar, screenshots, largeVideos
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .similar: "Похожие фото"
+        case .duplicates: "Дубликаты"
+        case .similar: "Похожие серии"
         case .screenshots: "Скриншоты"
         case .largeVideos: "Большие видео"
         }
     }
     var icon: String {
         switch self {
+        case .duplicates: "doc.on.doc"
         case .similar: "square.on.square"
         case .screenshots: "iphone"
         case .largeVideos: "video"
         }
     }
-    var isGrouped: Bool { self == .similar }
+    var isGrouped: Bool { self == .duplicates || self == .similar }
 }
 
 struct Saving {
@@ -40,35 +47,44 @@ struct Saving {
 }
 
 struct ScanResult {
-    var similar: [ItemGroup] = []
+    var duplicates: [ItemGroup] = []   // практически одинаковые кадры, в любое время
+    var similar: [ItemGroup] = []      // серии: похожие кадры в пределах 5 минут
     var screenshots: [Item] = []
     var largeVideos: [Item] = []
     var unknownSizeVideos = 0   // iOS ещё не сообщила размер, проверить не смогли
+    /// Можно ли делить размер на «на iPhone» и «в iCloud». Если iOS не сообщает, показываем только полный.
+    var localKnown = false
 
     func groups(for c: Category) -> [ItemGroup] {
         switch c {
+        case .duplicates: return duplicates
         case .similar: return similar
         case .screenshots: return screenshots.isEmpty ? [] : [ItemGroup(id: 0, items: screenshots)]
         case .largeVideos: return largeVideos.isEmpty ? [] : [ItemGroup(id: 0, items: largeVideos)]
         }
     }
 
-    /// Кандидаты на удаление: в похожих без «лучшего» кадра каждой группы.
+    /// Кандидаты на удаление, верхняя граница.
     private func candidates(for c: Category) -> [Item] {
-        // Похожие: как кнопка «Отметить все, кроме первого», без общих файлов. Это верхняя граница.
+        // Группы: как кнопка «Отметить все, кроме первого» (только личные файлы).
         groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst().filter { !$0.shared }) : g.items }
     }
     func saving(for c: Category) -> Saving {
-        candidates(for: c).reduce(into: Saving()) { $0.total += $1.bytes; $0.local += $1.localBytes }
+        candidates(for: c).reduce(into: Saving()) { $0.total += $1.bytes; $0.local += $1.freed }
     }
     func count(for c: Category) -> Int { candidates(for: c).count }
+    /// Общие файлы, которые кнопка «Отметить все, кроме первого» не трогает, в число кандидатов не входят.
+    func sharedExtra(for c: Category) -> Int {
+        guard c.isGrouped else { return 0 }
+        return groups(for: c).reduce(0) { $0 + $1.items.dropFirst().filter(\.shared).count }
+    }
 
-    /// Итог по всем категориям. Пересечений сейчас нет, но файл считаем один раз на случай новых категорий.
+    /// Итог по всем категориям. Файл считаем один раз, даже если он попал в две категории.
     func totalSaving() -> Saving {
         var seen = Set<String>()
         return Category.allCases.flatMap { candidates(for: $0) }.reduce(into: Saving()) { s, item in
             guard seen.insert(item.id).inserted else { return }
-            s.total += item.bytes; s.local += item.localBytes
+            s.total += item.bytes; s.local += item.freed
         }
     }
 
@@ -76,7 +92,13 @@ struct ScanResult {
     mutating func remove(ids: Set<String>) {
         screenshots.removeAll { ids.contains($0.id) }
         largeVideos.removeAll { ids.contains($0.id) }
-        similar = similar.compactMap { g in
+        duplicates = Self.removing(ids, from: duplicates)
+        similar = Self.removing(ids, from: similar)
+    }
+
+    /// Группа без удалённых файлов; если остался один кадр, группа больше не нужна.
+    static func removing(_ ids: Set<String>, from groups: [ItemGroup]) -> [ItemGroup] {
+        groups.compactMap { g in
             let left = g.items.filter { !ids.contains($0.id) }
             return left.count >= 2 ? ItemGroup(id: g.id, items: left) : nil
         }

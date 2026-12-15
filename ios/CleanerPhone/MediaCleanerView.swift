@@ -18,7 +18,7 @@ struct MediaCleanerView: View {
                         Button("Сканировать снова") { Task { await lib.scan() } }
                     case .scanning(let p):
                         VStack(alignment: .leading) {
-                            Text("Сканирование \(Int(p * 100))%")
+                            Text("Сканирование \(Int(p * 100))%. Экран не погаснет, пока идёт скан.")
                             ProgressView(value: p)
                         }
                     case .done:
@@ -47,8 +47,8 @@ struct MediaCleanerView: View {
                     }
                 } footer: {
                     if case .done = lib.state {
-                        Text((PhotoScanner.localKnown ? "Справа крупно: сколько освободится на iPhone. Мелко: полный размер вместе с копиями в iCloud. " : "")
-                             + (PhotoScanner.sharedKnown ? "Файлы общей медиатеки в похожих не учитываются. " : "")
+                        Text((lib.result.localKnown ? "Справа крупно: сколько освободится на iPhone. Мелко: полный размер вместе с копиями в iCloud. " : "")
+                             + (PhotoScanner.sharedKnown ? "Значок с двумя людьми в категориях: файл в общей медиатеке, его удаление уберёт его у всех участников. " : "")
                              + "С включёнными Фото iCloud удаление стирает файл и из iCloud, и с других устройств. "
                              + CategoryView.recentlyDeletedNote)
                     }
@@ -58,17 +58,33 @@ struct MediaCleanerView: View {
             .navigationDestination(for: Category.self) { CategoryView(category: $0) }
     }
 
+    private func rowCount(_ c: Category) -> String {
+        let n = lib.result.count(for: c)
+        switch c {
+        case .duplicates: return "\(n) личных копий"
+        case .similar: return "\(n) личных кадров"
+        default: return "\(n) шт."
+        }
+    }
+
     private func row(_ c: Category) -> some View {
         let s = lib.result.saving(for: c)
         return HStack {
             Image(systemName: c.icon).frame(width: 28)
             VStack(alignment: .leading) {
                 Text(c.title)
-                Text("\(lib.result.count(for: c)) шт.").font(.caption).foregroundStyle(.secondary)
+                let extra = lib.result.sharedExtra(for: c)
+                Text(rowCount(c))
+                    .font(.caption).foregroundStyle(.secondary)
+                if extra > 0 {
+                    // Общие файлы удалятся у всех участников, поэтому «Все, кроме первого» их не отмечает.
+                    Text("ещё \(extra) в общей медиатеке, внутри группы кнопка «…и общие»")
+                        .font(.caption2).foregroundStyle(.orange)
+                }
             }
             Spacer()
             VStack(alignment: .trailing) {
-                if PhotoScanner.localKnown {
+                if lib.result.localKnown {
                     Text(formatBytes(s.local))
                     Text("всего \(formatBytes(s.total))").font(.caption).foregroundStyle(.secondary)
                 } else {
