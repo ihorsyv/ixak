@@ -10,7 +10,7 @@ struct Item: Identifiable, Hashable {
 struct ItemGroup: Identifiable {
     let id: Int
     let items: [Item]
-    /// По умолчанию оставляем самый большой файл, остальные предлагаем удалить.
+    /// Самый большой файл группы при открытии не отмечается, остальные отмечаются.
     var keeperID: String? { items.max { $0.bytes < $1.bytes }?.id }
 }
 

@@ -11,7 +11,6 @@ struct CategoryView: View {
     let category: Category
     @Environment(Library.self) private var lib
     @State private var selected: Set<String> = []
-    @State private var keepers: [Int: String] = [:]   // выбранный вручную «лучший» кадр группы
     @State private var viewer: ViewerTarget?
     @State private var failed = false
     @State private var preselected = false
@@ -19,12 +18,6 @@ struct CategoryView: View {
 
     private var groups: [ItemGroup] { lib.result.groups(for: category) }
     private var selectedItems: [Item] { groups.flatMap(\.items).filter { selected.contains($0.id) } }
-
-    /// Ручной выбор действует, только пока этот кадр ещё в группе (его могли удалить).
-    private func keeper(_ g: ItemGroup) -> String? {
-        if let k = keepers[g.id], g.items.contains(where: { $0.id == k }) { return k }
-        return g.keeperID
-    }
 
     var body: some View {
         ScrollView {
@@ -35,7 +28,6 @@ struct CategoryView: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                         ForEach(g.items) { item in
                             Thumb(item: item, selected: selected.contains(item.id),
-                                  isKeeper: category.isGrouped && item.id == keeper(g),
                                   onToggle: { toggle(item.id) })
                                 .onTapGesture {
                                     viewer = ViewerTarget(id: item.id, items: g.items,
@@ -52,9 +44,7 @@ struct CategoryView: View {
         .onAppear { if !preselected { preselect(); preselected = true } }
         .safeAreaInset(edge: .bottom) { bottomBar }
         .fullScreenCover(item: $viewer) { t in
-            AssetViewer(target: t, selected: $selected,
-                        keeperID: t.groupID.flatMap { id in groups.first { $0.id == id } }.flatMap(keeper),
-                        onKeep: t.groupID.map { gid in { id in makeKeeper(id, group: gid) } })
+            AssetViewer(target: t, selected: $selected)
         }
         .alert("Не удалось удалить", isPresented: $failed) { Button("OK", role: .cancel) {} }
         .confirmationDialog("Удалить \(selectedItems.count)?", isPresented: $askDelete, titleVisibility: .visible) {
@@ -68,7 +58,7 @@ struct CategoryView: View {
 
     private var baseHint: String {
         switch category {
-        case .similar: "Нажмите на фото, чтобы посмотреть крупно и выбрать, какой кадр оставить."
+        case .similar: "В каждой группе отмечено всё, кроме самого большого кадра. Что не отмечено, то остаётся. Нажмите на фото, чтобы посмотреть крупно."
         case .largeVideos: "Нажмите на видео, чтобы посмотреть. Кружок справа выбирает для удаления."
         default: "Нажмите на фото, чтобы посмотреть крупно. Кружок справа выбирает для удаления."
         }
@@ -76,7 +66,8 @@ struct CategoryView: View {
 
     @ViewBuilder private var bottomBar: some View {
         if !selected.isEmpty {
-            let bytes = selectedItems.reduce(Int64(0)) { $0 + $1.bytes }
+            // Тот же смысл, что в списке категорий: сколько освободится на самом iPhone.
+            let bytes = selectedItems.reduce(Int64(0)) { $0 + (PhotoScanner.localKnown ? $1.localBytes : $1.bytes) }
             HStack {
                 Button(role: .destructive) {
                     if deleteWarnings.isEmpty { performDelete() } else { askDelete = true }
@@ -121,28 +112,18 @@ struct CategoryView: View {
         if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
     }
 
-    private func makeKeeper(_ id: String, group gid: Int) {
-        guard let g = groups.first(where: { $0.id == gid }) else { return }
-        let old = keeper(g)
-        keepers[gid] = id
-        // Меняем только два кадра: новый «оставить» снимаем, прежний отмечаем.
-        // Остальной ручной выбор в группе не трогаем.
-        selected.remove(id)
-        if let old, old != id, let o = g.items.first(where: { $0.id == old }), !o.shared { selected.insert(old) }
-    }
-
-    /// Только при первом открытии. Похожие: всё, кроме лучшего кадра. Остальные: ничего.
+    /// Только при первом открытии. Похожие: всё, кроме самого большого кадра. Остальные: ничего.
+    /// Дальше выбор целиком в руках пользователя: не отмечено значит остаётся.
     private func preselect() {
         guard category.isGrouped else { return }
         // Файлы общей медиатеки заранее не отмечаем: удаление уберёт их у всех участников.
-        selected = Set(groups.flatMap { g in g.items.filter { $0.id != keeper(g) && !$0.shared }.map(\.id) })
+        selected = Set(groups.flatMap { g in g.items.filter { $0.id != g.keeperID && !$0.shared }.map(\.id) })
     }
 }
 
 struct Thumb: View {
     let item: Item
     let selected: Bool
-    let isKeeper: Bool
     let onToggle: () -> Void
     @State private var image: UIImage?
 
@@ -167,7 +148,7 @@ struct Thumb: View {
                     if item.shared { Image(systemName: "person.2.fill") }
                     // Размер 0 значит «ещё неизвестен», а не «в iCloud».
                     if item.bytes > 0, item.localBytes == 0 { Image(systemName: "icloud") }
-                    Text(isKeeper ? "Оставить" : (item.bytes > 0 ? formatBytes(item.bytes) : "размер ?"))
+                    Text(item.bytes > 0 ? formatBytes(item.bytes) : "размер ?")
                 }
                 .font(.caption2).padding(2).background(.black.opacity(0.6)).foregroundStyle(.white).padding(2)
             }

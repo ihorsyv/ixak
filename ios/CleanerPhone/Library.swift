@@ -8,12 +8,14 @@ final class Library {
 
     var state: State = .idle
     var result = ScanResult()
+    var limited = false   // доступ только к выбранным фото: просканирована часть медиатеки
 
     func scan() async {
         if case .scanning = state { return }   // повторное нажатие не запускает второй скан
         state = .scanning(0)
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else { state = .denied; return }
+        limited = status == .limited
         let r = await Task.detached(priority: .userInitiated) {
             PhotoScanner.scan { p in Task { @MainActor in self.updateProgress(p) } }
         }.value
@@ -30,6 +32,12 @@ final class Library {
     /// Показывает системное подтверждение; файлы уходят в «Недавно удалённые».
     func delete(ids: Set<String>) async -> DeleteOutcome {
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
+        // Файлы могли удалить в «Фото» после сканирования: убираем их из списков сразу.
+        var found = Set<String>()
+        assets.enumerateObjects { a, _, _ in found.insert(a.localIdentifier) }
+        let missing = ids.subtracting(found)
+        if !missing.isEmpty { result.remove(ids: missing) }
+        if found.isEmpty { return .deleted }   // удалять уже нечего, системный запрос не нужен
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 PHAssetChangeRequest.deleteAssets(assets)

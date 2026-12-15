@@ -42,8 +42,11 @@ enum PhotoScanner {
                 }
                 guard let cg = thumbnail(asset, side: 256) else { return }
 
-                if sharpness(cg) < blurThreshold {
-                    result.blurry.append(makeItem(asset))
+                // Размытость только у фото, оригинал которых на iPhone: для фото в iCloud
+                // без сети приходит уменьшенная копия, по ней резкий снимок выглядит размытым.
+                let item = makeItem(asset)
+                if item.bytes > 0, item.localBytes == item.bytes, sharpness(cg) < blurThreshold {
+                    result.blurry.append(item)
                 }
 
                 guard let print = featurePrint(cg) else { return }
@@ -106,7 +109,8 @@ enum PhotoScanner {
         (privateValue(asset, "participatesInLibraryScope") as? Bool) ?? false
     }
 
-    /// Только локальные копии: фото, лежащие лишь в iCloud, пропускаются.
+    /// Без сети. Для фото только в iCloud это уменьшенная локальная копия или nil:
+    /// для поиска похожих её хватает, для размытости нет (см. проверку localBytes).
     static func thumbnail(_ asset: PHAsset, side: CGFloat) -> CGImage? {
         let o = PHImageRequestOptions()
         o.isSynchronous = true

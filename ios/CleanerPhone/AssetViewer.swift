@@ -6,16 +6,12 @@ import AVKit
 struct AssetViewer: View {
     let target: ViewerTarget
     @Binding var selected: Set<String>
-    let keeperID: String?
-    let onKeep: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var current: String
 
-    init(target: ViewerTarget, selected: Binding<Set<String>>, keeperID: String?, onKeep: ((String) -> Void)?) {
+    init(target: ViewerTarget, selected: Binding<Set<String>>) {
         self.target = target
         _selected = selected
-        self.keeperID = keeperID
-        self.onKeep = onKeep
         _current = State(initialValue: target.id)
     }
 
@@ -37,7 +33,7 @@ struct AssetViewer: View {
                 }
                 Spacer()
                 if let item {
-                    Text("\(index + 1) из \(target.items.count) · \(formatBytes(item.bytes))\(item.bytes > 0 && item.localBytes == 0 ? " · в iCloud" : "") · \(item.shared ? "общая" : "личная")")
+                    Text("\(index + 1) из \(target.items.count) · \(item.bytes > 0 ? formatBytes(item.bytes) : "размер ?")\(item.bytes > 0 && item.localBytes == 0 ? " · в iCloud" : "") · \(item.shared ? "общая" : "личная")")
                         .font(.footnote)
                 }
                 Spacer()
@@ -48,14 +44,6 @@ struct AssetViewer: View {
         }
         .overlay(alignment: .bottom) {
             HStack {
-                if let onKeep {
-                    Button { onKeep(current) } label: {
-                        Label(current == keeperID ? "Оставлен" : "Оставить этот",
-                              systemImage: current == keeperID ? "star.fill" : "star")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered).tint(.white)
-                }
                 let isSel = selected.contains(current)
                 Button {
                     if isSel { selected.remove(current) } else { selected.insert(current) }

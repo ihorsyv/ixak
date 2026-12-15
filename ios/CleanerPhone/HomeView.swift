@@ -67,8 +67,10 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header
-                    if let days = Signing.daysLeft, days <= 2 {
-                        Label(days <= 0 ? "Подпись истекает сегодня. Переустановите iXAK с Mac." : "Подпись истекает через \(days) дн. Переустановите iXAK с Mac.",
+                    if let end = Signing.expiration, let days = Signing.daysLeft, days <= 2 {
+                        Label(end.timeIntervalSinceNow < 86_400
+                              ? "Подпись истекает меньше чем через сутки. Переустановите iXAK с Mac."
+                              : "Подпись истекает через \(days) дн. Переустановите iXAK с Mac.",
                               systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline)
                             .padding(14)

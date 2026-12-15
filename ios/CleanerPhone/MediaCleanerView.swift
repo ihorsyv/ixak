@@ -22,6 +22,16 @@ struct MediaCleanerView: View {
                             ProgressView(value: p)
                         }
                     case .done:
+                        if lib.limited {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Доступ только к выбранным фото: просканирована не вся медиатека.")
+                                    .font(.footnote)
+                                Button("Дать полный доступ в Настройках") {
+                                    if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                                }
+                                .font(.footnote)
+                            }
+                        }
                         ForEach(Category.allCases) { c in
                             NavigationLink(value: c) { row(c) }
                         }
