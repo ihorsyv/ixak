@@ -6,7 +6,11 @@ struct Item: Identifiable, Hashable {
     let localBytes: Int64 // сколько из этого лежит на самом iPhone
     var shared = false     // лежит в общей медиатеке iCloud
     var sizeKnown = true   // iOS сообщила размер всех частей файла
-    var localKnown = false // iOS сообщила, какие части файла лежат на iPhone
+    var localKnown = false // iOS сообщила, какие части файла лежат на iPhone (по всем его частям)
+    /// Сколько освободится на iPhone. Если iOS не сообщила, что где лежит, берём полный размер.
+    var freed: Int64 { localKnown ? localBytes : bytes }
+    /// Файл точно только в iCloud: значок облака и «в iCloud» только когда это известно.
+    var cloudOnly: Bool { localKnown && bytes > 0 && localBytes == 0 }
 }
 
 struct ItemGroup: Identifiable {
@@ -62,20 +66,25 @@ struct ScanResult {
 
     /// Кандидаты на удаление, верхняя граница.
     private func candidates(for c: Category) -> [Item] {
-        // Группы: как кнопка «Отметить все, кроме первого».
-        groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst()) : g.items }
+        // Группы: как кнопка «Отметить все, кроме первого» (только личные файлы).
+        groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst().filter { !$0.shared }) : g.items }
     }
     func saving(for c: Category) -> Saving {
-        candidates(for: c).reduce(into: Saving()) { $0.total += $1.bytes; $0.local += $1.localBytes }
+        candidates(for: c).reduce(into: Saving()) { $0.total += $1.bytes; $0.local += $1.freed }
     }
     func count(for c: Category) -> Int { candidates(for: c).count }
+    /// Общие файлы, которые кнопка «Отметить все, кроме первого» не трогает, в число кандидатов не входят.
+    func sharedExtra(for c: Category) -> Int {
+        guard c.isGrouped else { return 0 }
+        return groups(for: c).reduce(0) { $0 + $1.items.dropFirst().filter(\.shared).count }
+    }
 
     /// Итог по всем категориям. Файл считаем один раз, даже если он попал в две категории.
     func totalSaving() -> Saving {
         var seen = Set<String>()
         return Category.allCases.flatMap { candidates(for: $0) }.reduce(into: Saving()) { s, item in
             guard seen.insert(item.id).inserted else { return }
-            s.total += item.bytes; s.local += item.localBytes
+            s.total += item.bytes; s.local += item.freed
         }
     }
 

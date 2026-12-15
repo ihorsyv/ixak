@@ -64,7 +64,9 @@ struct MediaCleanerView: View {
             Image(systemName: c.icon).frame(width: 28)
             VStack(alignment: .leading) {
                 Text(c.title)
-                Text("\(lib.result.count(for: c)) шт.").font(.caption).foregroundStyle(.secondary)
+                let extra = lib.result.sharedExtra(for: c)
+                Text("\(lib.result.count(for: c)) шт." + (extra > 0 ? " · общих ещё \(extra)" : ""))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             VStack(alignment: .trailing) {

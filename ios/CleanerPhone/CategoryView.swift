@@ -28,12 +28,17 @@ struct CategoryView: View {
                         HStack {
                             Text("Группа \(g.id)").font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            // Явное действие пользователя: отмечаем всё, включая общие файлы.
-                            // Перед удалением общих приложение всё равно переспросит.
-                            Button("Отметить все, кроме первого") {
-                                for item in g.items.dropFirst() { selected.insert(item.id) }
+                            Button("Все, кроме первого") {
+                                for item in g.items.dropFirst() where !item.shared { selected.insert(item.id) }
                             }
                             .font(.caption)
+                            // Общие файлы принадлежат и другим участникам: отмечаются отдельным явным нажатием.
+                            if g.items.dropFirst().contains(where: \.shared) {
+                                Button("…и общие") {
+                                    for item in g.items.dropFirst() { selected.insert(item.id) }
+                                }
+                                .font(.caption)
+                            }
                         }
                         .padding(.horizontal, 12)
                     }
@@ -74,8 +79,8 @@ struct CategoryView: View {
 
     private var baseHint: String {
         switch category {
-        case .duplicates: "Практически одинаковые кадры, в том числе сохранённые повторно в разное время. Первым в группе идёт самый ранний. «Отметить все, кроме первого» оставит его."
-        case .similar: "Серии: похожие, но не одинаковые кадры, снятые в пределах 5 минут. Посмотрите и отметьте лишние. Нажмите на фото, чтобы посмотреть крупно."
+        case .duplicates: "Практически одинаковые кадры, в том числе сохранённые повторно в разное время. Первым в группе идёт лучший файл: больше пикселей, затем больше размер, затем раньше снят. «Все, кроме первого» оставит его и не тронет файлы общей медиатеки."
+        case .similar: "Серии: похожие, но не одинаковые кадры, снятые в пределах 5 минут. Посмотрите и отметьте лишние. «Все, кроме первого» не тронет файлы общей медиатеки. Нажмите на фото, чтобы посмотреть крупно."
         case .largeVideos: "Нажмите на видео, чтобы посмотреть. Кружок справа выбирает для удаления."
         default: "Нажмите на фото, чтобы посмотреть крупно. Кружок справа выбирает для удаления."
         }
@@ -84,7 +89,7 @@ struct CategoryView: View {
     @ViewBuilder private var bottomBar: some View {
         if !selectedItems.isEmpty {
             // Тот же смысл, что в списке категорий: сколько освободится на самом iPhone.
-            let bytes = selectedItems.reduce(Int64(0)) { $0 + (lib.result.localKnown ? $1.localBytes : $1.bytes) }
+            let bytes = selectedItems.reduce(Int64(0)) { $0 + $1.freed }
             HStack {
                 Button(role: .destructive) {
                     if deleteWarnings.isEmpty { performDelete() } else { askDelete = true }
@@ -109,7 +114,11 @@ struct CategoryView: View {
         }
         if category.isGrouped {
             let whole = groups.filter { g in g.items.allSatisfy { selected.contains($0.id) } }.count
-            if whole > 0 { w.append("Групп, где удалятся все кадры: \(whole). От этих серий ничего не останется.") }
+            if whole > 0 {
+                w.append(category == .duplicates
+                         ? "Групп, где удалятся все копии: \(whole). От этих фото не останется ни одной."
+                         : "Серий, где удалятся все кадры: \(whole). От этих серий ничего не останется.")
+            }
         }
         return w
     }
@@ -164,7 +173,7 @@ struct Thumb: View {
                 HStack(spacing: 3) {
                     if item.shared { Image(systemName: "person.2.fill") }
                     // Размер 0 значит «ещё неизвестен», а не «в iCloud».
-                    if item.bytes > 0, item.localBytes == 0 { Image(systemName: "icloud") }
+                    if item.cloudOnly { Image(systemName: "icloud") }
                     Text(item.bytes > 0 ? formatBytes(item.bytes) : "размер ?")
                 }
                 .font(.caption2).padding(2).background(.black.opacity(0.6)).foregroundStyle(.white).padding(2)

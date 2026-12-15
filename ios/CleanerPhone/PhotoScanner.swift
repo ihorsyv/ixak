@@ -62,16 +62,33 @@ enum PhotoScanner {
         }
         flush()
 
-        // Дубликаты: одинаковый отпечаток 9×8. Внутри группы порядок по дате, первым идёт самый ранний.
-        var dupID = 1
-        for assets in byHash.values.sorted(by: { ($0[0].creationDate ?? .distantPast) < ($1[0].creationDate ?? .distantPast) })
-        where assets.count >= 2 {
-            result.duplicates.append(ItemGroup(id: dupID, items: assets.map(makeItem)))
-            dupID += 1
+        // Дубликаты. Одинаковый грубый хэш только кандидат: каждое совпадение подтверждается
+        // сравнением по Vision и по пропорциям кадра, иначе два снимка одной сцены сошли бы за копии.
+        var groupsFound: [[PHAsset]] = []
+        for assets in byHash.values where assets.count >= 2 {
+            groupsFound += confirmDuplicates(assets)
         }
-        // Копии, которые уже в «Дубликатах» (кроме первой), из серий убираем, чтобы не показывать дважды.
-        let dupExtra = Set(result.duplicates.flatMap { $0.items.dropFirst().map(\.id) })
-        result.similar = ScanResult.removing(dupExtra, from: result.similar)
+        // Внутри группы первым идёт лучший файл: больше пикселей, потом больше вес, потом раньше снят.
+        var built: [(date: Date, id: String, items: [Item])] = []
+        for assets in groupsFound {
+            let items = assets.map { (asset: $0, item: makeItem($0)) }.sorted { l, r in
+                let lp = l.asset.pixelWidth * l.asset.pixelHeight, rp = r.asset.pixelWidth * r.asset.pixelHeight
+                if lp != rp { return lp > rp }
+                if l.item.bytes != r.item.bytes { return l.item.bytes > r.item.bytes }
+                let ld = l.asset.creationDate ?? .distantPast, rd = r.asset.creationDate ?? .distantPast
+                if ld != rd { return ld < rd }
+                return l.item.id < r.item.id
+            }
+            let earliest = assets.compactMap(\.creationDate).min() ?? .distantPast
+            built.append((earliest, items[0].item.id, items.map(\.item)))
+        }
+        // Порядок групп стабилен между сканированиями: по дате, при равенстве по идентификатору.
+        built.sort { $0.date != $1.date ? $0.date < $1.date : $0.id < $1.id }
+        for (n, g) in built.enumerated() { result.duplicates.append(ItemGroup(id: n + 1, items: g.items)) }
+        // Все файлы групп дубликатов из серий убираем целиком, иначе оригинал можно было бы отметить там,
+        // а его копии здесь, и удалить все экземпляры сразу.
+        let inDuplicates = Set(result.duplicates.flatMap { $0.items.map(\.id) })
+        result.similar = ScanResult.removing(inDuplicates, from: result.similar)
 
         for i in 0..<videos.count {
             autoreleasepool {
@@ -93,22 +110,26 @@ enum PhotoScanner {
     /// Размер оригинала и та его часть, что реально лежит на iPhone.
     /// При «Оптимизации хранилища» оригинал живёт только в iCloud, на телефоне его нет.
     static func makeItem(_ asset: PHAsset) -> Item {
-        var total: Int64 = 0, local: Int64 = 0, known = true, localFlag = false
-        for r in PHAssetResource.assetResources(for: asset) {
+        var total: Int64 = 0, local: Int64 = 0, known = true
+        var flagged = 0
+        let resources = PHAssetResource.assetResources(for: asset)
+        for r in resources {
             if r.dataSize == nil { known = false }
             let size = Int64(r.dataSize ?? 0)   // публичный API iOS 27; nil = размер ещё неизвестен
             total += size
             // Проверяем у самого объекта: Photos отдаёт подклассы, и проверка по классу
             // PHAssetResource ошибочно говорила, что свойства нет.
             if let isLocal = privateValue(r, "locallyAvailable") as? Bool {
-                localFlag = true
+                flagged += 1
                 if isLocal { local += size }
             }
         }
-        // Неизвестный размер честно 0, а не догадка: см. sizeKnown.
+        // «На iPhone» известно, только если iOS ответила про все части файла: частичный ответ
+        // смешал бы разные смыслы. Неизвестный размер честно 0, а не догадка: см. sizeKnown.
+        let localKnown = known && !resources.isEmpty && flagged == resources.count
         return Item(id: asset.localIdentifier, bytes: known ? total : 0,
-                    localBytes: known ? (localFlag ? local : total) : 0,
-                    shared: isShared(asset), sizeKnown: known, localKnown: localFlag)
+                    localBytes: localKnown ? local : 0,
+                    shared: isShared(asset), sizeKnown: known, localKnown: localKnown)
     }
 
     /// Общая медиатека: без скрытого свойства iOS не сообщает, где лежит файл.
@@ -141,6 +162,36 @@ enum PhotoScanner {
             contentMode: .aspectFit, options: o
         ) { img, _ in out = img?.cgImage }
         return out
+    }
+
+    static let duplicateDistance: Float = 0.15   // расстояние Vision между копиями, меньше = строже
+    static let aspectTolerance = 0.02            // допустимая разница пропорций кадра
+
+    /// Из кандидатов с одним хэшем оставляет только подтверждённые копии (жадно, по первому в группе).
+    static func confirmDuplicates(_ assets: [PHAsset]) -> [[PHAsset]] {
+        var prints: [(PHAsset, VNFeaturePrintObservation)] = []
+        for a in assets {
+            autoreleasepool {
+                if let cg = thumbnail(a, side: 256), let p = featurePrint(cg) { prints.append((a, p)) }
+            }
+        }
+        var groups: [[PHAsset]] = []
+        var left = prints
+        while let (anchor, ap) = left.first {
+            var group = [anchor]
+            var rest: [(PHAsset, VNFeaturePrintObservation)] = []
+            for (a, p) in left.dropFirst() {
+                var d: Float = 1
+                try? ap.computeDistance(&d, to: p)
+                let ra = Double(anchor.pixelWidth) / Double(max(anchor.pixelHeight, 1))
+                let rb = Double(a.pixelWidth) / Double(max(a.pixelHeight, 1))
+                if d < duplicateDistance, abs(ra - rb) / max(ra, 0.0001) < aspectTolerance { group.append(a) }
+                else { rest.append((a, p)) }
+            }
+            if group.count >= 2 { groups.append(group) }
+            left = rest
+        }
+        return groups
     }
 
     /// Разностный хэш: серая копия 9×8, бит = «пиксель ярче соседа справа».

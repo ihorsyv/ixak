@@ -6,15 +6,15 @@ Everything runs on the device. Nothing is sent anywhere.
 
 ## What it does
 
-- **Duplicates** - practically identical photos anywhere in the library, also copies saved months apart. Found by a 64-bit difference hash of a 9x8 grayscale copy, so a resized or recompressed copy matches. Plain and nearly plain frames (sky, a wall, a black shot) are not hashed, so they never match each other. The earliest copy comes first.
+- **Duplicates** - practically identical photos anywhere in the library, also copies saved months apart. A 64-bit difference hash of a 9x8 grayscale copy only picks candidates; each match is then confirmed by Vision feature-print distance and the aspect ratio, so two shots of one scene are not taken for copies. Plain and nearly plain frames (sky, a wall, a black shot) are not hashed. The best file comes first: most pixels, then biggest, then earliest.
 - **Series** - similar but not identical shots taken within 5 minutes of each other (Vision feature prints). Photos already listed as duplicates are not repeated here.
-- Nothing is ticked automatically: you tick what to delete, or use "tick all but the first" on a group. Unticked means kept.
+- Nothing is ticked automatically: you tick what to delete, or use "all but the first" on a group. Unticked means kept.
 - **Screenshots**
 - **Large videos** (100 MB and up), biggest first. Videos whose size iOS has not reported yet are counted and listed as "not checked", not guessed.
 - Sizes are shown twice: what leaves this iPhone, and the full size including iCloud.
-- Files in the iCloud Shared Library get a badge. Deleting them asks first, since it removes them for every participant.
+- Files in the iCloud Shared Library get a badge. "All but the first" skips them; a separate "...and shared" button ticks them too. Counts and totals cover personal files only, with "shared N more" shown next to them. Deleting shared files always asks first, since it removes them for every participant.
 
-Deleting moves files to Recently Deleted (30 days); the space on the iPhone comes back when that album is emptied, and the app says so. It asks again if a similar-photos group would lose every frame.
+Deleting moves files to Recently Deleted (30 days); the space on the iPhone comes back when that album is emptied, and the app says so. It asks again if a group of duplicates or a series would lose every copy or frame.
 
 ## Caveats
 
