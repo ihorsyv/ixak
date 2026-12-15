@@ -6,7 +6,7 @@ Everything runs on the device. Nothing is sent anywhere.
 
 ## What it does
 
-- **Duplicates** - practically identical photos anywhere in the library, also copies saved months apart. A 64-bit difference hash of a 9x8 grayscale copy (within 10 bits) only picks candidates, up to 20 per photo; each match is then confirmed by Vision feature-print distance and the aspect ratio, so two shots of one scene are not taken for copies. Shots taken 0.001 to 10 seconds apart are never copies (burst frames). Plain and nearly plain frames (sky, a wall, a black shot) are not hashed. Videos are matched by duration (within 0.1 s), aspect ratio and three frames (10%, 50%, 90%) compared by Vision; videos stored only in iCloud are skipped. The best file comes first: most pixels, then biggest, then earliest.
+- **Duplicates** - copies of one photo or video anywhere in the library, also copies saved months apart. A copy made in Photos keeps the pixel size and the exact capture date, so only items with the same size and date (to the millisecond) are compared, and each match is then confirmed by Vision feature-print distance (videos: same duration within 0.1 s and three frames at 10%, 50%, 90%; iCloud-only videos are skipped). Burst frames and repeated shots of one scene differ in date and are never copies. A copy whose date was changed is not found on purpose: it cannot be told apart from a second shot of the same subject. The best file comes first: most pixels, then biggest, then earliest.
 - **Series** - similar but not identical shots taken within 5 minutes of each other (Vision feature prints). Photos already listed as duplicates are not repeated here.
 - Nothing is ticked automatically: you tick what to delete, or use "all but the first" on a group. Unticked means kept.
 - **Screenshots**
@@ -20,7 +20,7 @@ Deleting moves files to Recently Deleted (30 days); the space on the iPhone come
 
 - Two flags come from private properties, which would not pass App Store review: `participatesInLibraryScope` on `PHAsset` (Shared Library) and `locallyAvailable` on `PHAssetResource` (is the file on this iPhone). Both are checked with `responds(to:)` on each object (Photos returns private subclasses, so a class-level check is wrong). If a future iOS drops them, the app shows only the full size and says on screen that it cannot tell Shared Library files apart. File sizes use the public `dataSize` (iOS 27).
 - With limited photo access only the chosen photos are scanned; the app says so.
-- Series are only compared with neighbours in time. Duplicates are not, but their hashes must be within 10 of 64 bits and each pair is confirmed by Vision and aspect ratio: a cropped or heavily filtered copy is not found, and a photo with more than 20 near-hash neighbours is only checked against 20 of them.
+- Series are only compared with neighbours in time. Duplicates are not, but they must share size and capture date (more than 10 identical size+date items in a row are treated as an import with a common date and skipped).
 
 ## Removed: blurry shots
 
