@@ -186,8 +186,10 @@ enum PhotoScanner {
         for band in 0..<16 {
             var buckets: [UInt64: [Int]] = [:]
             for (i, it) in items.enumerated() { buckets[(it.hash >> UInt64(band * 4)) & 0xF, default: []].append(i) }
-            for ids in buckets.values where ids.count >= 2 {
-                for (n, i) in ids.enumerated() {
+            for key in buckets.keys.sorted() {
+                let ids = buckets[key]!
+                if ids.count < 2 { continue }
+                for (n, i) in ids.enumerated() where count[i] < maxCandidatesPerPhoto {
                     for j in ids[(n + 1)...] where (items[i].hash ^ items[j].hash).nonzeroBitCount <= hashBits {
                         guard count[i] < maxCandidatesPerPhoto, count[j] < maxCandidatesPerPhoto else { continue }
                         let key = UInt64(i) << 32 | UInt64(j)
@@ -213,28 +215,40 @@ enum PhotoScanner {
             prints[i] = p
             return p
         }
-        var parent = Array(0..<items.count)
-        func find(_ x: Int) -> Int {
-            var x = x
-            while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }
-            return x
-        }
-        for (n, (i, j)) in pairs.enumerated() {
-            if n % 20 == 0 { progress(Double(n) / Double(max(pairs.count, 1))) }
-            if find(i) == find(j) { continue }
+        let groups = anchorGroups(count: items.count, pairs: pairs, progress: progress) { i, j in
             let ra = Double(items[i].asset.pixelWidth) / Double(max(items[i].asset.pixelHeight, 1))
             let rb = Double(items[j].asset.pixelWidth) / Double(max(items[j].asset.pixelHeight, 1))
             guard abs(ra - rb) / max(ra, 0.0001) < aspectTolerance,
-                  let pi = printOf(i), let pj = printOf(j) else { continue }
+                  let pi = printOf(i), let pj = printOf(j) else { return false }
             var d: Float = 1
             try? pi.computeDistance(&d, to: pj)
-            if d < duplicateDistance { parent[find(i)] = find(j) }
+            return d < duplicateDistance
         }
-        var comps: [Int: [PHAsset]] = [:]
-        for i in items.indices { comps[find(i), default: []].append(items[i].asset) }
-        return comps.values.filter { $0.count >= 2 }
+        return groups.map { $0.map { items[$0].asset } }
     }
 
+    /// Группы по якорю: снимок входит в группу, только если подтверждён именно с её первым снимком.
+    /// Цепочка A~B, B~C без A~C группу не склеивает (иначе плавная серия кадров стала бы «копиями»).
+    /// same(x, y) вызывается лишь для пар, где хотя бы один ещё не в группе.
+    static func anchorGroups(count: Int, pairs: [(Int, Int)], progress: (Double) -> Void,
+                             same: (Int, Int) -> Bool) -> [[Int]] {
+        var anchorOf = [Int](repeating: -1, count: count)
+        var members: [Int: [Int]] = [:]
+        for (n, (i, j)) in pairs.enumerated() {
+            if n % 20 == 0 { progress(Double(n) / Double(max(pairs.count, 1))) }
+            let ai = anchorOf[i], aj = anchorOf[j]
+            if ai != -1 && aj != -1 { continue }   // обе уже в группах (в одной или в разных)
+            if ai == -1 && aj == -1 {
+                if same(i, j) { anchorOf[i] = i; anchorOf[j] = i; members[i] = [i, j] }
+            } else {
+                let (anchor, other) = ai != -1 ? (ai, j) : (aj, i)
+                if same(anchor, other) { anchorOf[other] = anchor; members[anchor, default: []].append(other) }
+            }
+        }
+        return Array(members.values)
+    }
+
+    static let minFrameSpread: Float = 0.05      // меньше: кадры ролика считаем одинаковыми
     static let videoDurationTolerance = 0.1      // секунды: у копий длительность совпадает почти точно
 
     /// Копии видео. Кандидаты: та же длительность (до 0,1 с) и пропорции кадра, не больше
@@ -263,26 +277,15 @@ enum PhotoScanner {
             frames[i] = out
             return out
         }
-        var parent = Array(0..<videos.count)
-        func find(_ x: Int) -> Int {
-            var x = x
-            while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }
-            return x
-        }
-        for (n, (i, j)) in pairs.enumerated() {
-            progress(Double(n) / Double(max(pairs.count, 1)))
-            if find(i) == find(j) { continue }
-            guard let a = framesOf(i), let b = framesOf(j) else { continue }
-            let same = zip(a, b).allSatisfy { x, y in
+        let groups = anchorGroups(count: videos.count, pairs: pairs, progress: progress) { i, j in
+            guard let a = framesOf(i), let b = framesOf(j) else { return false }
+            return zip(a, b).allSatisfy { x, y in
                 var d: Float = 1
                 try? x.computeDistance(&d, to: y)
                 return d < duplicateDistance
             }
-            if same { parent[find(i)] = find(j) }
         }
-        var comps: [Int: [PHAsset]] = [:]
-        for i in videos.indices { comps[find(i), default: []].append(videos[i]) }
-        return comps.values.filter { $0.count >= 2 }
+        return groups.map { $0.map { videos[$0] } }
     }
 
     /// Отпечатки трёх кадров ролика. nil, если файла нет на iPhone или кадр не получен.
@@ -306,7 +309,13 @@ enum PhotoScanner {
             guard let cg = try? gen.copyCGImage(at: t, actualTime: nil), let p = featurePrint(cg) else { return nil }
             out.append(p)
         }
-        return out
+        // Почти одинаковые кадры в начале, середине и конце: тёмный или неподвижный ролик.
+        // Такие у разных роликов совпали бы случайно, поэтому их копии не ищем.
+        var spread: Float = 0
+        try? out[0].computeDistance(&spread, to: out[2])
+        var mid: Float = 0
+        try? out[0].computeDistance(&mid, to: out[1])
+        return max(spread, mid) < minFrameSpread ? nil : out
     }
 
     /// Разностный хэш: серая копия 9×8, бит = «пиксель ярче соседа справа».

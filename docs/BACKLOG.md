@@ -23,3 +23,5 @@
 - Duplicates on iCloud-optimised libraries: the thumbnail used for the hash can be a degraded preview, so identical photos may hash differently. Skip degraded images or note the limit (review 2026-12-15).
 - "On iPhone" total is overstated when iOS answered locallyAvailable for only part of an item's resources; count only fully known items in the local figure (review 2026-12-15).
 - Series list keeps gaps in group numbers after duplicates are removed; the duplicate confirmation pass shows no progress and re-requests thumbnails and feature prints already computed in the main loop (review 2026-12-15).
+- Duplicate pair search compares all pairs inside each hash bucket (O(n^2/16) per band); a library of ~50k photos with skewed hashes could make the 80-90% stretch slow. Progress ranges (photos 0-0.8, duplicates 0.8-0.9) are not weighted by real cost. Kept copy of a duplicate group is hidden from Large videos and Series by design (review 2026-12-15).
+- "On iPhone" figure mixes items with known local size and items where it is unknown (Item.freed falls back to full size); pre-existing, see localKnown (review 2026-12-15).
