@@ -4,8 +4,6 @@ struct Item: Identifiable, Hashable {
     let id: String        // PHAsset.localIdentifier
     let bytes: Int64      // полный размер оригинала (в iCloud или на iPhone)
     let localBytes: Int64 // сколько из этого лежит на самом iPhone
-    var mainBytes: Int64 = 0 // текущая версия видео без исходника правок, для битрейта
-    var shrinkable = false // видео, которое заметно уменьшится при сжатии
     var shared = false     // лежит в общей медиатеке iCloud
 }
 

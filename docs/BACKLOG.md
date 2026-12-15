@@ -17,3 +17,4 @@
 
 ## iOS app (ios/)
 - Scan results go stale when the library changes in Photos: register a PHPhotoLibraryChangeObserver and drop missing ids from the result (review 2026-12-15).
+- Video compression is parked on branch `ios-video-compress`. Open before it can return: count savings by bytes on this iPhone (an iCloud-only original grows local use) and say space frees after Recently Deleted is emptied; re-fetch originals before commit so one vanished video does not drop the batch; clean leftover .mov files in tmp on launch; take the export error text from PHImageErrorKey (review 2026-12-15).

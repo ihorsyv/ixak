@@ -37,7 +37,7 @@ struct AssetViewer: View {
                 }
                 Spacer()
                 if let item {
-                    Text("\(index + 1) из \(target.items.count) · \(formatBytes(item.bytes))\(item.localBytes == 0 ? " · в iCloud" : "") · \(item.shared ? "общая" : "личная")")
+                    Text("\(index + 1) из \(target.items.count) · \(formatBytes(item.bytes))\(item.bytes > 0 && item.localBytes == 0 ? " · в iCloud" : "") · \(item.shared ? "общая" : "личная")")
                         .font(.footnote)
                 }
                 Spacer()
@@ -95,7 +95,7 @@ struct AssetPage: View {
 
     private func load() async {
         guard image == nil, player == nil else { return }
-        // Файл могли удалить в «Фото» или заменить сжатием после сканирования.
+        // Файл могли удалить в «Фото» после сканирования.
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
             failed = true
             return

@@ -67,11 +67,8 @@ enum PhotoScanner {
         for i in 0..<videos.count {
             autoreleasepool {
                 let asset = videos.object(at: i)
-                var item = makeItem(asset)
-                if item.bytes >= largeVideoBytes {
-                    item.shrinkable = VideoCompressor.isShrinkable(asset, bytes: item.mainBytes)
-                    result.largeVideos.append(item)
-                }
+                let item = makeItem(asset)
+                if item.bytes >= largeVideoBytes { result.largeVideos.append(item) }
             }
             if i % 10 == 0 { progress(Double(photos.count + i) / Double(total)) }
         }
@@ -84,18 +81,13 @@ enum PhotoScanner {
     /// При «Оптимизации хранилища» оригинал живёт только в iCloud, на телефоне его нет.
     static func makeItem(_ asset: PHAsset) -> Item {
         var total: Int64 = 0, local: Int64 = 0
-        var video: Int64 = 0, fullSizeVideo: Int64 = 0
         for r in PHAssetResource.assetResources(for: asset) {
             let size = Int64(r.dataSize ?? 0)   // публичный API iOS 27; nil = размер ещё неизвестен
             total += size
             if localKnown, (privateValue(r, "locallyAvailable") as? Bool) == true { local += size }
-            if r.type == .video { video += size }
-            if r.type == .fullSizeVideo { fullSizeVideo += size }
         }
-        // Текущая версия видео: после правок в «Фото» это fullSizeVideo, иначе оригинал.
-        let main = fullSizeVideo > 0 ? fullSizeVideo : video
         return Item(id: asset.localIdentifier, bytes: total, localBytes: localKnown ? local : total,
-                    mainBytes: main > 0 ? main : total, shared: isShared(asset))
+                    shared: isShared(asset))
     }
 
     /// Лежит ли файл на iPhone, знает только скрытое свойство. Если в новой iOS его нет,
