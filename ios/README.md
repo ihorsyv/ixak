@@ -6,7 +6,7 @@ Everything runs on the device. Nothing is sent anywhere.
 
 ## What it does
 
-- **Duplicates** - practically identical photos anywhere in the library, also copies saved months apart. A 64-bit difference hash of a 9x8 grayscale copy (within 10 bits) only picks candidates, up to 20 per photo; each match is then confirmed by Vision feature-print distance and the aspect ratio, so two shots of one scene are not taken for copies. Plain and nearly plain frames (sky, a wall, a black shot) are not hashed. Videos are matched by duration (within 0.1 s), aspect ratio and three frames (10%, 50%, 90%) compared by Vision; videos stored only in iCloud are skipped. The best file comes first: most pixels, then biggest, then earliest.
+- **Duplicates** - practically identical photos anywhere in the library, also copies saved months apart. A 64-bit difference hash of a 9x8 grayscale copy (within 10 bits) only picks candidates, up to 20 per photo; each match is then confirmed by Vision feature-print distance and the aspect ratio, so two shots of one scene are not taken for copies. Shots taken 0.001 to 10 seconds apart are never copies (burst frames). Plain and nearly plain frames (sky, a wall, a black shot) are not hashed. Videos are matched by duration (within 0.1 s), aspect ratio and three frames (10%, 50%, 90%) compared by Vision; videos stored only in iCloud are skipped. The best file comes first: most pixels, then biggest, then earliest.
 - **Series** - similar but not identical shots taken within 5 minutes of each other (Vision feature prints). Photos already listed as duplicates are not repeated here.
 - Nothing is ticked automatically: you tick what to delete, or use "all but the first" on a group. Unticked means kept.
 - **Screenshots**

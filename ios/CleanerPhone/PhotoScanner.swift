@@ -178,28 +178,35 @@ enum PhotoScanner {
     /// она может отличаться на пару пикселей, то есть на несколько бит.
     /// 16 полос по 4 бита: при отличии до 15 бит хотя бы одна полоса совпадает точно,
     /// поэтому сравниваем только снимки с общей полосой, а не все пары.
-    /// У каждого снимка берём не больше maxCandidatesPerPhoto кандидатов (ограничение, не гарантия).
+    /// У каждого снимка берём не больше maxCandidatesPerPhoto ближайших по хэшу кандидатов (ограничение, не гарантия).
     static func nearHashPairs(_ items: [(hash: UInt64, asset: PHAsset)]) -> [(Int, Int)] {
         var seen = Set<UInt64>()
-        var count = [Int](repeating: 0, count: items.count)
-        var pairs: [(Int, Int)] = []
+        var all: [(bits: Int, i: Int, j: Int)] = []
         for band in 0..<16 {
             var buckets: [UInt64: [Int]] = [:]
             for (i, it) in items.enumerated() { buckets[(it.hash >> UInt64(band * 4)) & 0xF, default: []].append(i) }
-            for key in buckets.keys.sorted() {
-                let ids = buckets[key]!
-                if ids.count < 2 { continue }
-                for (n, i) in ids.enumerated() where count[i] < maxCandidatesPerPhoto {
-                    for j in ids[(n + 1)...] where (items[i].hash ^ items[j].hash).nonzeroBitCount <= hashBits {
-                        guard count[i] < maxCandidatesPerPhoto, count[j] < maxCandidatesPerPhoto else { continue }
-                        let key = UInt64(i) << 32 | UInt64(j)
-                        if seen.insert(key).inserted { pairs.append((i, j)); count[i] += 1; count[j] += 1 }
+            for ids in buckets.values where ids.count >= 2 {
+                for (n, i) in ids.enumerated() {
+                    for j in ids[(n + 1)...] {
+                        let bits = (items[i].hash ^ items[j].hash).nonzeroBitCount
+                        if bits <= hashBits, seen.insert(UInt64(min(i, j)) << 32 | UInt64(max(i, j))).inserted {
+                            all.append((bits, min(i, j), max(i, j)))
+                        }
                     }
                 }
             }
         }
+        // Сначала самые близкие пары, при равенстве по номерам: результат не зависит от порядка словаря.
+        all.sort { ($0.bits, $0.i, $0.j) < ($1.bits, $1.i, $1.j) }
+        var count = [Int](repeating: 0, count: items.count)
+        var pairs: [(Int, Int)] = []
+        for p in all where count[p.i] < maxCandidatesPerPhoto && count[p.j] < maxCandidatesPerPhoto {
+            pairs.append((p.i, p.j)); count[p.i] += 1; count[p.j] += 1
+        }
         return pairs
     }
+
+    static let sameMomentSeconds: TimeInterval = 10   // кадры серии: разные моменты, а не копии
 
     /// Копиями считаются только пары, подтверждённые по Vision и по пропорциям кадра.
     /// Группа собирается из подтверждённых пар; одного совпадения хэша для этого мало.
@@ -218,8 +225,14 @@ enum PhotoScanner {
         let groups = anchorGroups(count: items.count, pairs: pairs, progress: progress) { i, j in
             let ra = Double(items[i].asset.pixelWidth) / Double(max(items[i].asset.pixelHeight, 1))
             let rb = Double(items[j].asset.pixelWidth) / Double(max(items[j].asset.pixelHeight, 1))
-            guard abs(ra - rb) / max(ra, 0.0001) < aspectTolerance,
-                  let pi = printOf(i), let pj = printOf(j) else { return false }
+            guard abs(ra - rb) / max(ra, 0.0001) < aspectTolerance else { return false }
+            // Копия хранит ту же дату съёмки или отличается на месяцы. Разница от 0,001 до 10 секунд:
+            // соседние кадры одной серии, это разные моменты.
+            if let di = items[i].asset.creationDate, let dj = items[j].asset.creationDate {
+                let gap = abs(di.timeIntervalSince(dj))
+                if gap > 0.001 && gap <= sameMomentSeconds { return false }
+            }
+            guard let pi = printOf(i), let pj = printOf(j) else { return false }
             var d: Float = 1
             try? pi.computeDistance(&d, to: pj)
             return d < duplicateDistance
@@ -293,10 +306,15 @@ enum PhotoScanner {
         let o = PHVideoRequestOptions()
         o.isNetworkAccessAllowed = false
         o.deliveryMode = .fastFormat
-        var av: AVAsset?
+        let lock = NSLock()
+        var loaded: AVAsset?
         let sem = DispatchSemaphore(value: 0)
-        PHImageManager.default().requestAVAsset(forVideo: asset, options: o) { a, _, _ in av = a; sem.signal() }
-        sem.wait()
+        PHImageManager.default().requestAVAsset(forVideo: asset, options: o) { a, _, _ in
+            lock.lock(); loaded = a; lock.unlock(); sem.signal()
+        }
+        // Зависший запрос не должен останавливать весь скан: через 10 секунд ролик пропускаем.
+        guard sem.wait(timeout: .now() + 10) == .success else { return nil }
+        lock.lock(); let av = loaded; lock.unlock()
         guard let av else { return nil }
         let gen = AVAssetImageGenerator(asset: av)
         gen.appliesPreferredTrackTransform = true
