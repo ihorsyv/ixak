@@ -73,14 +73,14 @@ struct CategoryView: View {
         } message: {
             Text("Среди выбранных \(selectedItems.filter(\.shared).count) файл(ов) из общей медиатеки. Они пропадут у всех, с кем она общая.")
         }
-        .confirmationDialog("Сжать \(selected.count) видео?", isPresented: $askCompress, titleVisibility: .visible) {
+        .confirmationDialog("Сжать \(selectedItems.count) видео?", isPresented: $askCompress, titleVisibility: .visible) {
             Button("Сжать") {
                 let items = selectedItems
                 // Отметки снимаются только с реально заменённых: при отказе или остановке выбор остаётся.
                 Task { selected.subtract(await lib.compress(items)) }
             }
         } message: {
-            Text("Каждое видео пересохранится в 1080p HEVC. Дата и место съёмки сохранятся, из альбомов видео пропадёт. Оригиналы уйдут в «Недавно удалённые». Держите приложение открытым.")
+            Text("Сжимаются только обычные видео: из личной медиатеки, без правок в «Фото» и без особых режимов съёмки. Остальные пропускаются с объяснением. Копия в 1080p HEVC сохранит дату и место съёмки, из альбомов видео пропадёт. Оригиналы уйдут в «Недавно удалённые». Держите приложение открытым.")
         }
     }
 
@@ -89,7 +89,7 @@ struct CategoryView: View {
     private var baseHint: String {
         switch category {
         case .similar: "Нажмите на фото, чтобы посмотреть крупно и выбрать, какой кадр оставить."
-        case .largeVideos: "Нажмите на видео, чтобы посмотреть. Метка «сожмётся» у видео в 4K или старом формате: они уменьшатся примерно вдвое. Остальные уже сжаты, их можно только удалить. Видео из общей медиатеки не сжимаются."
+        case .largeVideos: "Нажмите на видео, чтобы посмотреть. Метка «сожмётся» у видео в 4K или старом формате: они уменьшатся примерно вдвое. Остальные уже сжаты или особые (общие, скрытые, с правками, «Киноэффект» и т. п.), их можно только удалить."
         default: "Нажмите на фото, чтобы посмотреть крупно. Кружок справа выбирает для удаления."
         }
     }
@@ -100,14 +100,14 @@ struct CategoryView: View {
             HStack {
                 if category == .largeVideos {
                     Button { askCompress = true } label: {
-                        Text("Сжать \(selected.count)").frame(maxWidth: .infinity)
+                        Text("Сжать \(selectedItems.count)").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                 }
                 Button(role: .destructive) {
                     if selectedItems.contains(where: \.shared) { askSharedDelete = true } else { performDelete() }
                 } label: {
-                    Text("Удалить \(selected.count) (\(formatBytes(bytes)))").frame(maxWidth: .infinity)
+                    Text("Удалить \(selectedItems.count) (\(formatBytes(bytes)))").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).tint(.red)
             }
@@ -202,7 +202,8 @@ func loadImage(_ asset: PHAsset, side: CGFloat, highQuality: Bool) async -> UIIm
     await withCheckedContinuation { cont in
         let o = PHImageRequestOptions()
         o.deliveryMode = highQuality ? .highQualityFormat : .opportunistic
-        o.isNetworkAccessAllowed = true
+        // Миниатюры iOS всегда держит на телефоне, в iCloud идём только за крупной картинкой.
+        o.isNetworkAccessAllowed = highQuality
         var resumed = false
         PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side),
                                                contentMode: .aspectFill, options: o) { img, info in

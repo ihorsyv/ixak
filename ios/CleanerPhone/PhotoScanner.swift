@@ -47,7 +47,8 @@ enum PhotoScanner {
                 }
 
                 guard let print = featurePrint(cg) else { return }
-                let date = asset.creationDate ?? .distantPast
+                // Без даты съёмки окно в 5 минут не проверить, такие фото в группы не берём.
+                guard let date = asset.creationDate else { flush(); return }
                 if let a = anchor, let last = lastDate,
                    date.timeIntervalSince(last) < similarWindow {
                     var d: Float = 1
@@ -67,8 +68,10 @@ enum PhotoScanner {
             autoreleasepool {
                 let asset = videos.object(at: i)
                 var item = makeItem(asset)
-                item.shrinkable = VideoCompressor.isShrinkable(asset, bytes: item.mainBytes)
-                if item.bytes >= largeVideoBytes { result.largeVideos.append(item) }
+                if item.bytes >= largeVideoBytes {
+                    item.shrinkable = VideoCompressor.isShrinkable(asset, bytes: item.mainBytes)
+                    result.largeVideos.append(item)
+                }
             }
             if i % 10 == 0 { progress(Double(photos.count + i) / Double(total)) }
         }
@@ -134,19 +137,23 @@ enum PhotoScanner {
 
     /// Дисперсия лапласиана на уменьшенной серой копии: чем ниже, тем размытее.
     static func sharpness(_ cg: CGImage) -> Double {
-        let n = 128
+        // Уменьшаем до 128 по длинной стороне с сохранением пропорций и не увеличиваем мелкие:
+        // растяжение сглаживает картинку, и резкая панорама выглядела бы размытой.
+        let scale = min(1, 128 / Double(max(cg.width, cg.height)))
+        let w = Int(Double(cg.width) * scale), h = Int(Double(cg.height) * scale)
+        guard w >= 3, h >= 3 else { return .infinity }
         // Буфер выделяет сам CGContext (data: nil), пиксели читаем через ctx.data.
         guard let ctx = CGContext(
-            data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n,
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
         ), let raw = ctx.data else { return .infinity }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         let stride = ctx.bytesPerRow
-        let px = raw.bindMemory(to: UInt8.self, capacity: stride * n)
+        let px = raw.bindMemory(to: UInt8.self, capacity: stride * h)
 
         var sum = 0.0, sumSq = 0.0, count = 0.0
-        for y in 1..<(n - 1) {
-            for x in 1..<(n - 1) {
+        for y in 1..<(h - 1) {
+            for x in 1..<(w - 1) {
                 let c = Int(px[y * stride + x])
                 let l = Double(4 * c - Int(px[y * stride + x - 1]) - Int(px[y * stride + x + 1])
                                - Int(px[(y - 1) * stride + x]) - Int(px[(y + 1) * stride + x]))

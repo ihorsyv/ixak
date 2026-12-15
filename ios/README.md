@@ -8,7 +8,7 @@ Everything runs on the device. Nothing is sent anywhere.
 
 - **Similar photos** - bursts and near duplicates taken within 5 minutes of each other (Vision feature prints). The biggest file in each group is kept by default; you can pick another one in the full-screen viewer.
 - **Screenshots**
-- **Large videos** (100 MB and up) - delete, or re-encode to 1080p HEVC. A video is marked "will shrink" only if it is 4K or above about 16 Mbit/s. iPhone 1080p HEVC (6-12 Mbit/s) does not get smaller, so it is skipped before anything is downloaded from iCloud.
+- **Large videos** (100 MB and up) - delete, or re-encode to 1080p HEVC. Only plain videos are compressed: personal library, not hidden, no edits in Photos, no special capture mode (any media subtype at all). Everything else is skipped with a reason. Of those, a video is marked "will shrink" only if it is 4K or above about 16 Mbit/s. iPhone 1080p HEVC (6-12 Mbit/s) does not get smaller, so it is skipped before anything is downloaded from iCloud.
 - **Blurry shots** - variance of the Laplacian on a small grayscale copy.
 - Sizes are shown twice: what leaves this iPhone, and the full size including iCloud.
 - Files in the iCloud Shared Library get a badge and are never compressed. Replacing one would delete it for every participant, and the copy would land in the personal library.
@@ -19,7 +19,8 @@ Deleting moves files to Recently Deleted (30 days). Compression replaces all ori
 
 - Two flags come from private properties, which would not pass App Store review: `participatesInLibraryScope` on `PHAsset` (Shared Library) and `locallyAvailable` on `PHAssetResource` (is the file on this iPhone). Both are checked with `responds(to:)` first. If a future iOS drops them, the Shared Library badge disappears and only the full size is shown, without the "on iPhone" split. File sizes use the public `dataSize` (iOS 27).
 - Similar photos are only compared with neighbours in time. A copy saved a month later is not found.
-- Compressed videos lose their album membership. Slow-motion, Cinematic and spatial videos are skipped, since a flat 1080p copy would lose the effect.
+- Compressed videos lose their album membership, captions and keywords.
+- If there is not enough free space for one video, only that video is skipped.
 - "Stop" finishes the current video, then throws away every copy made so far. Nothing is replaced.
 
 ## Build and install

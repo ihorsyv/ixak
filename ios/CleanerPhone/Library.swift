@@ -84,9 +84,6 @@ final class Library {
                 if compression?.cancelled == true { VideoCompressor.discard([o]); break }
                 outputs.append(o)
                 compression?.saved += o.oldBytes - o.newBytes
-            } catch VideoCompressor.Skip.lowSpace {
-                compression?.message = "Мало свободного места, остальные видео пропущены."
-                break
             } catch let skip as VideoCompressor.Skip {
                 compression?.skipped += 1
                 compression?.log.append(skip.text)

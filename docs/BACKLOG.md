@@ -14,3 +14,6 @@
 - Removing only the preferences file of an orphan hides its other folders from the next scan.
 - Two different apps with the same name can share one ~/Library folder.
 - Folder symlinks and apps nested deeper than three levels are not scanned.
+
+## iOS app (ios/)
+- Scan results go stale when the library changes in Photos: register a PHPhotoLibraryChangeObserver and drop missing ids from the result (review 2026-12-15).
