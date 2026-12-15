@@ -1,3 +1,4 @@
+import AVFoundation
 import Photos
 import Vision
 import UIKit
@@ -14,7 +15,6 @@ enum PhotoScanner {
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         let photos = PHAsset.fetchAssets(with: .image, options: opts)
         let videos = PHAsset.fetchAssets(with: .video, options: opts)
-        let total = max(photos.count + videos.count, 1)
 
         var hashed: [(hash: UInt64, asset: PHAsset)] = []   // дубликаты ищутся по всей медиатеке, не только рядом по времени
         var cluster: [PHAsset] = []
@@ -34,7 +34,7 @@ enum PhotoScanner {
         for i in 0..<photos.count {
             autoreleasepool {
                 let asset = photos.object(at: i)
-                if i % 10 == 0 { progress(Double(i) / Double(total)) }
+                if i % 10 == 0 { progress(0.8 * Double(i) / Double(max(photos.count, 1))) }
 
                 if asset.mediaSubtypes.contains(.photoScreenshot) {
                     result.screenshots.append(makeItem(asset))
@@ -62,12 +62,12 @@ enum PhotoScanner {
         }
         flush()
 
-        // Дубликаты. Одинаковый грубый хэш только кандидат: каждое совпадение подтверждается
-        // сравнением по Vision и по пропорциям кадра, иначе два снимка одной сцены сошли бы за копии.
-        var groupsFound: [[PHAsset]] = []
-        for assets in nearHashGroups(hashed) {
-            groupsFound += confirmDuplicates(assets)
-        }
+        // Дубликаты. Близкий хэш только кандидат: каждая пара подтверждается сравнением по Vision
+        // и по пропорциям кадра, иначе два снимка одной сцены сошли бы за копии.
+        var groupsFound = confirmedDuplicateGroups(hashed) { progress(0.8 + 0.05 * $0) }
+        var videoAssets: [PHAsset] = []
+        videos.enumerateObjects { a, _, _ in videoAssets.append(a) }
+        groupsFound += confirmedVideoDuplicateGroups(videoAssets) { progress(0.85 + 0.05 * $0) }
         // Внутри группы первым идёт лучший файл: больше пикселей, потом больше вес, потом раньше снят.
         var built: [(date: Date, id: String, items: [Item])] = []
         for assets in groupsFound {
@@ -97,8 +97,11 @@ enum PhotoScanner {
                 if !item.sizeKnown { result.unknownSizeVideos += 1 }
                 else if item.bytes >= largeVideoBytes { result.largeVideos.append(item) }
             }
-            if i % 10 == 0 { progress(Double(photos.count + i) / Double(total)) }
+            if i % 10 == 0 { progress(0.9 + 0.1 * Double(i) / Double(max(videos.count, 1))) }
         }
+        // Ролики из групп дубликатов в «Больших видео» не повторяем: иначе оригинал отметили бы там,
+        // а копии здесь, и удалились бы все экземпляры.
+        result.largeVideos.removeAll { inDuplicates.contains($0.id) }
         result.largeVideos.sort { $0.bytes > $1.bytes }
         let all = result.screenshots + result.largeVideos + result.similar.flatMap(\.items)
             + result.duplicates.flatMap(\.items)
@@ -167,61 +170,143 @@ enum PhotoScanner {
     static let duplicateDistance: Float = 0.15   // расстояние Vision между копиями, меньше = строже
     static let hashBits = 10                     // сколько из 64 бит хэша могут отличаться у копий
 
-    /// Группы снимков, чьи хэши отличаются не более чем на hashBits бит (связные цепочки).
+    static let aspectTolerance = 0.02            // допустимая разница пропорций кадра
+    static let maxCandidatesPerPhoto = 20        // предел: у снимка проверяем не больше стольких соседей по хэшу
+
+    /// Пары снимков, чьи хэши отличаются не более чем на hashBits бит из 64.
     /// Точное совпадение не годится: Photos строит миниатюру каждому снимку отдельно, и у копии
     /// она может отличаться на пару пикселей, то есть на несколько бит.
     /// 16 полос по 4 бита: при отличии до 15 бит хотя бы одна полоса совпадает точно,
     /// поэтому сравниваем только снимки с общей полосой, а не все пары.
-    static func nearHashGroups(_ items: [(hash: UInt64, asset: PHAsset)]) -> [[PHAsset]] {
-        var parent = Array(0..<items.count)
-        func find(_ x: Int) -> Int {
-            var x = x
-            while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }
-            return x
-        }
+    /// У каждого снимка берём не больше maxCandidatesPerPhoto кандидатов (ограничение, не гарантия).
+    static func nearHashPairs(_ items: [(hash: UInt64, asset: PHAsset)]) -> [(Int, Int)] {
+        var seen = Set<UInt64>()
+        var count = [Int](repeating: 0, count: items.count)
+        var pairs: [(Int, Int)] = []
         for band in 0..<16 {
             var buckets: [UInt64: [Int]] = [:]
             for (i, it) in items.enumerated() { buckets[(it.hash >> UInt64(band * 4)) & 0xF, default: []].append(i) }
             for ids in buckets.values where ids.count >= 2 {
                 for (n, i) in ids.enumerated() {
                     for j in ids[(n + 1)...] where (items[i].hash ^ items[j].hash).nonzeroBitCount <= hashBits {
-                        let a = find(i), b = find(j)
-                        if a != b { parent[a] = b }
+                        guard count[i] < maxCandidatesPerPhoto, count[j] < maxCandidatesPerPhoto else { continue }
+                        let key = UInt64(i) << 32 | UInt64(j)
+                        if seen.insert(key).inserted { pairs.append((i, j)); count[i] += 1; count[j] += 1 }
                     }
                 }
             }
+        }
+        return pairs
+    }
+
+    /// Копиями считаются только пары, подтверждённые по Vision и по пропорциям кадра.
+    /// Группа собирается из подтверждённых пар; одного совпадения хэша для этого мало.
+    /// Отпечаток Vision у каждого снимка считается один раз.
+    static func confirmedDuplicateGroups(_ items: [(hash: UInt64, asset: PHAsset)],
+                                         progress: (Double) -> Void) -> [[PHAsset]] {
+        let pairs = nearHashPairs(items)
+        var prints: [Int: VNFeaturePrintObservation?] = [:]
+        func printOf(_ i: Int) -> VNFeaturePrintObservation? {
+            if let cached = prints[i] { return cached }
+            var p: VNFeaturePrintObservation?
+            autoreleasepool { if let cg = thumbnail(items[i].asset, side: 256) { p = featurePrint(cg) } }
+            prints[i] = p
+            return p
+        }
+        var parent = Array(0..<items.count)
+        func find(_ x: Int) -> Int {
+            var x = x
+            while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }
+            return x
+        }
+        for (n, (i, j)) in pairs.enumerated() {
+            if n % 20 == 0 { progress(Double(n) / Double(max(pairs.count, 1))) }
+            if find(i) == find(j) { continue }
+            let ra = Double(items[i].asset.pixelWidth) / Double(max(items[i].asset.pixelHeight, 1))
+            let rb = Double(items[j].asset.pixelWidth) / Double(max(items[j].asset.pixelHeight, 1))
+            guard abs(ra - rb) / max(ra, 0.0001) < aspectTolerance,
+                  let pi = printOf(i), let pj = printOf(j) else { continue }
+            var d: Float = 1
+            try? pi.computeDistance(&d, to: pj)
+            if d < duplicateDistance { parent[find(i)] = find(j) }
         }
         var comps: [Int: [PHAsset]] = [:]
         for i in items.indices { comps[find(i), default: []].append(items[i].asset) }
         return comps.values.filter { $0.count >= 2 }
     }
-    static let aspectTolerance = 0.02            // допустимая разница пропорций кадра
 
-    /// Из кандидатов с одним хэшем оставляет только подтверждённые копии (жадно, по первому в группе).
-    static func confirmDuplicates(_ assets: [PHAsset]) -> [[PHAsset]] {
-        var prints: [(PHAsset, VNFeaturePrintObservation)] = []
-        for a in assets {
-            autoreleasepool {
-                if let cg = thumbnail(a, side: 256), let p = featurePrint(cg) { prints.append((a, p)) }
+    static let videoDurationTolerance = 0.1      // секунды: у копий длительность совпадает почти точно
+
+    /// Копии видео. Кандидаты: та же длительность (до 0,1 с) и пропорции кадра, не больше
+    /// maxCandidatesPerPhoto соседей у ролика. Подтверждение: три кадра (10%, 50%, 90%) должны
+    /// совпасть по Vision. Ролики только в iCloud (файла на iPhone нет) пропускаются.
+    static func confirmedVideoDuplicateGroups(_ videos: [PHAsset], progress: (Double) -> Void) -> [[PHAsset]] {
+        let order = videos.indices.filter { videos[$0].duration > 0 }
+            .sorted { videos[$0].duration < videos[$1].duration }
+        var pairs: [(Int, Int)] = []
+        var count = [Int](repeating: 0, count: videos.count)
+        for (n, i) in order.enumerated() {
+            for j in order[(n + 1)...] {
+                if videos[j].duration - videos[i].duration > videoDurationTolerance { break }
+                guard count[i] < maxCandidatesPerPhoto, count[j] < maxCandidatesPerPhoto else { continue }
+                let ra = Double(videos[i].pixelWidth) / Double(max(videos[i].pixelHeight, 1))
+                let rb = Double(videos[j].pixelWidth) / Double(max(videos[j].pixelHeight, 1))
+                guard abs(ra - rb) / max(ra, 0.0001) < aspectTolerance else { continue }
+                pairs.append((i, j)); count[i] += 1; count[j] += 1
             }
         }
-        var groups: [[PHAsset]] = []
-        var left = prints
-        while let (anchor, ap) = left.first {
-            var group = [anchor]
-            var rest: [(PHAsset, VNFeaturePrintObservation)] = []
-            for (a, p) in left.dropFirst() {
+        var frames: [Int: [VNFeaturePrintObservation]?] = [:]
+        func framesOf(_ i: Int) -> [VNFeaturePrintObservation]? {
+            if let cached = frames[i] { return cached }
+            var out: [VNFeaturePrintObservation]?
+            autoreleasepool { out = videoPrints(videos[i]) }
+            frames[i] = out
+            return out
+        }
+        var parent = Array(0..<videos.count)
+        func find(_ x: Int) -> Int {
+            var x = x
+            while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }
+            return x
+        }
+        for (n, (i, j)) in pairs.enumerated() {
+            progress(Double(n) / Double(max(pairs.count, 1)))
+            if find(i) == find(j) { continue }
+            guard let a = framesOf(i), let b = framesOf(j) else { continue }
+            let same = zip(a, b).allSatisfy { x, y in
                 var d: Float = 1
-                try? ap.computeDistance(&d, to: p)
-                let ra = Double(anchor.pixelWidth) / Double(max(anchor.pixelHeight, 1))
-                let rb = Double(a.pixelWidth) / Double(max(a.pixelHeight, 1))
-                if d < duplicateDistance, abs(ra - rb) / max(ra, 0.0001) < aspectTolerance { group.append(a) }
-                else { rest.append((a, p)) }
+                try? x.computeDistance(&d, to: y)
+                return d < duplicateDistance
             }
-            if group.count >= 2 { groups.append(group) }
-            left = rest
+            if same { parent[find(i)] = find(j) }
         }
-        return groups
+        var comps: [Int: [PHAsset]] = [:]
+        for i in videos.indices { comps[find(i), default: []].append(videos[i]) }
+        return comps.values.filter { $0.count >= 2 }
+    }
+
+    /// Отпечатки трёх кадров ролика. nil, если файла нет на iPhone или кадр не получен.
+    static func videoPrints(_ asset: PHAsset) -> [VNFeaturePrintObservation]? {
+        let o = PHVideoRequestOptions()
+        o.isNetworkAccessAllowed = false
+        o.deliveryMode = .fastFormat
+        var av: AVAsset?
+        let sem = DispatchSemaphore(value: 0)
+        PHImageManager.default().requestAVAsset(forVideo: asset, options: o) { a, _, _ in av = a; sem.signal() }
+        sem.wait()
+        guard let av else { return nil }
+        let gen = AVAssetImageGenerator(asset: av)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 256, height: 256)
+        gen.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+        gen.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        var out: [VNFeaturePrintObservation] = []
+        for f in [0.1, 0.5, 0.9] {
+            let t = CMTime(seconds: asset.duration * f, preferredTimescale: 600)
+            guard let cg = try? gen.copyCGImage(at: t, actualTime: nil), let p = featurePrint(cg) else { return nil }
+            out.append(p)
+        }
+        return out
     }
 
     /// Разностный хэш: серая копия 9×8, бит = «пиксель ярче соседа справа».
