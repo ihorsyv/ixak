@@ -65,7 +65,7 @@ struct CategoryView: View {
     }
 
     @ViewBuilder private var bottomBar: some View {
-        if !selected.isEmpty {
+        if !selectedItems.isEmpty {
             // Тот же смысл, что в списке категорий: сколько освободится на самом iPhone.
             let bytes = selectedItems.reduce(Int64(0)) { $0 + (PhotoScanner.localKnown ? $1.localBytes : $1.bytes) }
             HStack {
@@ -105,6 +105,8 @@ struct CategoryView: View {
             case .failed:
                 failed = true
             }
+            // Исчезнувшие в «Фото» файлы убраны из списков, убираем их и из выбора.
+            selected.formIntersection(groups.flatMap(\.items).map(\.id))
         }
     }
 
@@ -167,14 +169,19 @@ func loadImage(_ asset: PHAsset, side: CGFloat, highQuality: Bool) async -> UIIm
         o.deliveryMode = highQuality ? .highQualityFormat : .opportunistic
         // Миниатюры iOS всегда держит на телефоне, в iCloud идём только за крупной картинкой.
         o.isNetworkAccessAllowed = highQuality
+        // Ответы Photos могут приходить с разных потоков: состояние под замком.
+        let lock = NSLock()
         var resumed = false
         var draft: UIImage?   // черновик: без сети для файлов только в iCloud финал придёт пустым
         PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side),
                                                contentMode: .aspectFill, options: o) { img, info in
+            lock.lock(); defer { lock.unlock() }
             guard !resumed else { return }
             let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
             let failed = info?[PHImageErrorKey] != nil || (info?[PHImageCancelledKey] as? Bool) == true
-            if degraded && !failed { draft = img ?? draft; return }
+            // «Файл в iCloud» без сети тоже окончательный ответ, лучше уже не будет.
+            let inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) == true
+            if degraded && !failed && !inCloud { draft = img ?? draft; return }
             resumed = true
             cont.resume(returning: img ?? draft)
         }

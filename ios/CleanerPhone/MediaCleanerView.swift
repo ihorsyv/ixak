@@ -22,6 +22,10 @@ struct MediaCleanerView: View {
                             ProgressView(value: p)
                         }
                     case .done:
+                        if !PhotoScanner.sharedKnown {
+                            Text("Эта версия iOS не сообщает, какие файлы в общей медиатеке. Удаление может убрать их у всех участников, смотрите внимательно.")
+                                .font(.footnote)
+                        }
                         if lib.limited {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Доступ только к выбранным фото: просканирована не вся медиатека.")

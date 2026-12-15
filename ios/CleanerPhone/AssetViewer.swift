@@ -33,7 +33,7 @@ struct AssetViewer: View {
                 }
                 Spacer()
                 if let item {
-                    Text("\(index + 1) из \(target.items.count) · \(item.bytes > 0 ? formatBytes(item.bytes) : "размер ?")\(item.bytes > 0 && item.localBytes == 0 ? " · в iCloud" : "") · \(item.shared ? "общая" : "личная")")
+                    Text("\(index + 1) из \(target.items.count) · \(item.bytes > 0 ? formatBytes(item.bytes) : "размер ?")\(item.bytes > 0 && item.localBytes == 0 ? " · в iCloud" : "")\(PhotoScanner.sharedKnown ? (item.shared ? " · общая" : " · личная") : "")")
                         .font(.footnote)
                 }
                 Spacer()

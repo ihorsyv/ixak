@@ -6,7 +6,6 @@ enum PhotoScanner {
     static let largeVideoBytes: Int64 = 100 * 1024 * 1024
     static let similarDistance: Float = 0.35      // меньше = строже
     static let similarWindow: TimeInterval = 300  // сравниваем снимки в пределах 5 минут
-    static let blurThreshold: Double = 40         // дисперсия лапласиана, подбирается по факту
 
     /// Синхронный, тяжёлый: запускать вне главного потока.
     static func scan(progress: @escaping (Double) -> Void) -> ScanResult {
@@ -41,13 +40,6 @@ enum PhotoScanner {
                     return
                 }
                 guard let cg = thumbnail(asset, side: 256) else { return }
-
-                // Размытость только у фото, оригинал которых на iPhone: для фото в iCloud
-                // без сети приходит уменьшенная копия, по ней резкий снимок выглядит размытым.
-                let item = makeItem(asset)
-                if item.bytes > 0, item.localBytes == item.bytes, sharpness(cg) < blurThreshold {
-                    result.blurry.append(item)
-                }
 
                 guard let print = featurePrint(cg) else { return }
                 // Без даты съёмки окно в 5 минут не проверить, такие фото в группы не берём.
@@ -95,6 +87,9 @@ enum PhotoScanner {
 
     /// Лежит ли файл на iPhone, знает только скрытое свойство. Если в новой iOS его нет,
     /// приложение не делит размер на «на iPhone» и «в iCloud», а показывает только полный.
+    /// То же для общей медиатеки: без свойства iOS не сообщает, где лежит файл.
+    static let sharedKnown = PHAsset.instancesRespond(to: NSSelectorFromString("participatesInLibraryScope"))
+
     static let localKnown = PHAssetResource.instancesRespond(to: NSSelectorFromString("locallyAvailable"))
 
     /// Скрытые свойства через KVC. Без проверки responds(to:) отсутствующий ключ
@@ -110,7 +105,7 @@ enum PhotoScanner {
     }
 
     /// Без сети. Для фото только в iCloud это уменьшенная локальная копия или nil:
-    /// для поиска похожих её хватает, для размытости нет (см. проверку localBytes).
+    /// для поиска похожих её хватает.
     static func thumbnail(_ asset: PHAsset, side: CGFloat) -> CGImage? {
         let o = PHImageRequestOptions()
         o.isSynchronous = true
@@ -129,34 +124,5 @@ enum PhotoScanner {
         let req = VNGenerateImageFeaturePrintRequest()
         try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
         return req.results?.first
-    }
-
-    /// Дисперсия лапласиана на уменьшенной серой копии: чем ниже, тем размытее.
-    static func sharpness(_ cg: CGImage) -> Double {
-        // Уменьшаем до 128 по длинной стороне с сохранением пропорций и не увеличиваем мелкие:
-        // растяжение сглаживает картинку, и резкая панорама выглядела бы размытой.
-        let scale = min(1, 128 / Double(max(cg.width, cg.height)))
-        let w = Int(Double(cg.width) * scale), h = Int(Double(cg.height) * scale)
-        guard w >= 3, h >= 3 else { return .infinity }
-        // Буфер выделяет сам CGContext (data: nil), пиксели читаем через ctx.data.
-        guard let ctx = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ), let raw = ctx.data else { return .infinity }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let stride = ctx.bytesPerRow
-        let px = raw.bindMemory(to: UInt8.self, capacity: stride * h)
-
-        var sum = 0.0, sumSq = 0.0, count = 0.0
-        for y in 1..<(h - 1) {
-            for x in 1..<(w - 1) {
-                let c = Int(px[y * stride + x])
-                let l = Double(4 * c - Int(px[y * stride + x - 1]) - Int(px[y * stride + x + 1])
-                               - Int(px[(y - 1) * stride + x]) - Int(px[(y + 1) * stride + x]))
-                sum += l; sumSq += l * l; count += 1
-            }
-        }
-        let mean = sum / count
-        return sumSq / count - mean * mean
     }
 }

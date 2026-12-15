@@ -9,7 +9,6 @@ Everything runs on the device. Nothing is sent anywhere.
 - **Similar photos** - bursts and near duplicates taken within 5 minutes of each other (Vision feature prints). On opening, everything except the biggest file in each group is ticked. From then on the ticks are the only state: unticked means kept.
 - **Screenshots**
 - **Large videos** (100 MB and up), biggest first.
-- **Blurry shots** - variance of the Laplacian on a small grayscale copy, aspect ratio kept. Only for photos whose original is on this iPhone: for iCloud-only photos the local copy is too small to judge.
 - Sizes are shown twice: what leaves this iPhone, and the full size including iCloud.
 - Files in the iCloud Shared Library get a badge and are never preselected. Deleting them asks first, since it removes them for every participant.
 
@@ -17,9 +16,13 @@ Deleting moves files to Recently Deleted (30 days). The app asks again if a simi
 
 ## Caveats
 
-- Two flags come from private properties, which would not pass App Store review: `participatesInLibraryScope` on `PHAsset` (Shared Library) and `locallyAvailable` on `PHAssetResource` (is the file on this iPhone). Both are checked with `responds(to:)` first. If a future iOS drops them, the Shared Library badge disappears and only the full size is shown, without the "on iPhone" split. File sizes use the public `dataSize` (iOS 27).
+- Two flags come from private properties, which would not pass App Store review: `participatesInLibraryScope` on `PHAsset` (Shared Library) and `locallyAvailable` on `PHAssetResource` (is the file on this iPhone). Both are checked with `responds(to:)` first. If a future iOS drops them, the app shows only the full size and says on screen that it cannot tell Shared Library files apart. File sizes use the public `dataSize` (iOS 27).
 - With limited photo access only the chosen photos are scanned; the app says so.
 - Similar photos are only compared with neighbours in time. A copy saved a month later is not found.
+
+## Removed: blurry shots
+
+A "Blurry shots" category (variance of the Laplacian) was dropped: it found 2 photos on a real library, and each fix for false positives (panoramas, iCloud-only previews) uncovered another. Suggesting sharp photos for deletion is the worst mistake this app can make.
 
 ## Video compression
 

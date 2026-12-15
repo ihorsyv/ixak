@@ -15,7 +15,7 @@ struct ItemGroup: Identifiable {
 }
 
 enum Category: String, CaseIterable, Identifiable {
-    case similar, screenshots, largeVideos, blurry
+    case similar, screenshots, largeVideos
     var id: String { rawValue }
 
     var title: String {
@@ -23,7 +23,6 @@ enum Category: String, CaseIterable, Identifiable {
         case .similar: "Похожие фото"
         case .screenshots: "Скриншоты"
         case .largeVideos: "Большие видео"
-        case .blurry: "Размытые кадры"
         }
     }
     var icon: String {
@@ -31,7 +30,6 @@ enum Category: String, CaseIterable, Identifiable {
         case .similar: "square.on.square"
         case .screenshots: "iphone"
         case .largeVideos: "video"
-        case .blurry: "camera.metering.unknown"
         }
     }
     var isGrouped: Bool { self == .similar }
@@ -46,14 +44,12 @@ struct ScanResult {
     var similar: [ItemGroup] = []
     var screenshots: [Item] = []
     var largeVideos: [Item] = []
-    var blurry: [Item] = []
 
     func groups(for c: Category) -> [ItemGroup] {
         switch c {
         case .similar: return similar
         case .screenshots: return screenshots.isEmpty ? [] : [ItemGroup(id: 0, items: screenshots)]
         case .largeVideos: return largeVideos.isEmpty ? [] : [ItemGroup(id: 0, items: largeVideos)]
-        case .blurry: return blurry.isEmpty ? [] : [ItemGroup(id: 0, items: blurry)]
         }
     }
 
@@ -67,7 +63,7 @@ struct ScanResult {
     }
     func count(for c: Category) -> Int { candidates(for: c).count }
 
-    /// Итог по всем категориям: один файл бывает и в похожих, и в размытых, считаем его один раз.
+    /// Итог по всем категориям. Пересечений сейчас нет, но файл считаем один раз на случай новых категорий.
     func totalSaving() -> Saving {
         var seen = Set<String>()
         return Category.allCases.flatMap { candidates(for: $0) }.reduce(into: Saving()) { s, item in
@@ -80,7 +76,6 @@ struct ScanResult {
     mutating func remove(ids: Set<String>) {
         screenshots.removeAll { ids.contains($0.id) }
         largeVideos.removeAll { ids.contains($0.id) }
-        blurry.removeAll { ids.contains($0.id) }
         similar = similar.compactMap { g in
             let left = g.items.filter { !ids.contains($0.id) }
             return left.count >= 2 ? ItemGroup(id: g.id, items: left) : nil
