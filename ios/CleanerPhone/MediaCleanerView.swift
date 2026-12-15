@@ -65,8 +65,13 @@ struct MediaCleanerView: View {
             VStack(alignment: .leading) {
                 Text(c.title)
                 let extra = lib.result.sharedExtra(for: c)
-                Text("\(lib.result.count(for: c)) шт." + (extra > 0 ? " · общих ещё \(extra)" : ""))
+                Text(c.isGrouped ? "\(lib.result.count(for: c)) личных копий" : "\(lib.result.count(for: c)) шт.")
                     .font(.caption).foregroundStyle(.secondary)
+                if extra > 0 {
+                    // Общие файлы удалятся у всех участников, поэтому «Все, кроме первого» их не отмечает.
+                    Text("ещё \(extra) в общей медиатеке, внутри группы кнопка «…и общие»")
+                        .font(.caption2).foregroundStyle(.orange)
+                }
             }
             Spacer()
             VStack(alignment: .trailing) {
