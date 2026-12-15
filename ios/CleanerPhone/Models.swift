@@ -5,13 +5,12 @@ struct Item: Identifiable, Hashable {
     let bytes: Int64      // полный размер оригинала (в iCloud или на iPhone)
     let localBytes: Int64 // сколько из этого лежит на самом iPhone
     var shared = false     // лежит в общей медиатеке iCloud
+    var sizeKnown = true   // iOS сообщила размер всех частей файла
 }
 
 struct ItemGroup: Identifiable {
     let id: Int
     let items: [Item]
-    /// Самый большой файл группы при открытии не отмечается, остальные отмечаются.
-    var keeperID: String? { items.max { $0.bytes < $1.bytes }?.id }
 }
 
 enum Category: String, CaseIterable, Identifiable {
@@ -44,6 +43,7 @@ struct ScanResult {
     var similar: [ItemGroup] = []
     var screenshots: [Item] = []
     var largeVideos: [Item] = []
+    var unknownSizeVideos = 0   // iOS ещё не сообщила размер, проверить не смогли
 
     func groups(for c: Category) -> [ItemGroup] {
         switch c {
@@ -55,8 +55,8 @@ struct ScanResult {
 
     /// Кандидаты на удаление: в похожих без «лучшего» кадра каждой группы.
     private func candidates(for c: Category) -> [Item] {
-        // В похожих общие файлы не считаем: заранее они не отмечаются (удалились бы у всех).
-        groups(for: c).flatMap { g in g.items.filter { !c.isGrouped || ($0.id != g.keeperID && !$0.shared) } }
+        // Похожие: как кнопка «Отметить все, кроме первого», без общих файлов. Это верхняя граница.
+        groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst().filter { !$0.shared }) : g.items }
     }
     func saving(for c: Category) -> Saving {
         candidates(for: c).reduce(into: Saving()) { $0.total += $1.bytes; $0.local += $1.localBytes }

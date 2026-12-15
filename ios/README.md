@@ -6,13 +6,13 @@ Everything runs on the device. Nothing is sent anywhere.
 
 ## What it does
 
-- **Similar photos** - bursts and near duplicates taken within 5 minutes of each other (Vision feature prints). On opening, everything except the biggest file in each group is ticked. From then on the ticks are the only state: unticked means kept.
+- **Similar photos** - bursts and near duplicates taken within 5 minutes of each other (Vision feature prints). Nothing is ticked automatically: you tick what to delete, or use "tick all but the first" on a group. Unticked means kept.
 - **Screenshots**
-- **Large videos** (100 MB and up), biggest first.
+- **Large videos** (100 MB and up), biggest first. Videos whose size iOS has not reported yet are counted and listed as "not checked", not guessed.
 - Sizes are shown twice: what leaves this iPhone, and the full size including iCloud.
-- Files in the iCloud Shared Library get a badge and are never preselected. Deleting them asks first, since it removes them for every participant.
+- Files in the iCloud Shared Library get a badge and are left out of "tick all but the first". Deleting them asks first, since it removes them for every participant.
 
-Deleting moves files to Recently Deleted (30 days). The app asks again if a similar-photos group would lose every frame.
+Deleting moves files to Recently Deleted (30 days); the space on the iPhone comes back when that album is emptied, and the app says so. It asks again if a similar-photos group would lose every frame.
 
 ## Caveats
 

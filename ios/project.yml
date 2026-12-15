@@ -19,6 +19,7 @@ targets:
         CFBundleLocalizations: [ru]
         NSPhotoLibraryUsageDescription: iXAK ищет дубликаты, скриншоты и большие видео, чтобы освободить место. Все данные обрабатываются только на устройстве.
         UILaunchScreen: {}
+        PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:

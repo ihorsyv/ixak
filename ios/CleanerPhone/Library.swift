@@ -24,7 +24,8 @@ final class Library {
     }
 
     private func updateProgress(_ p: Double) {
-        if case .scanning = state { state = .scanning(p) }
+        // Обновления приходят отдельными задачами и могут перепутаться: назад не откатываемся.
+        if case .scanning(let cur) = state, p > cur { state = .scanning(p) }
     }
 
     enum DeleteOutcome { case deleted, cancelled, failed }

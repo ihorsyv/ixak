@@ -39,11 +39,18 @@ struct MediaCleanerView: View {
                         ForEach(Category.allCases) { c in
                             NavigationLink(value: c) { row(c) }
                         }
+                        if lib.result.unknownSizeVideos > 0 {
+                            Text("Видео с ещё неизвестным размером не проверены: \(lib.result.unknownSizeVideos). Повторите сканирование позже.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         Button("Сканировать заново") { Task { await lib.scan() } }
                     }
                 } footer: {
                     if case .done = lib.state {
-                        Text((PhotoScanner.localKnown ? "Справа крупно: сколько освободится на iPhone. Мелко: полный размер вместе с копиями в iCloud. " : "") + "Файлы общей медиатеки в похожих не учитываются. С включёнными Фото iCloud удаление стирает файл и из iCloud, и с других устройств.")
+                        Text((PhotoScanner.localKnown ? "Справа крупно: сколько освободится на iPhone. Мелко: полный размер вместе с копиями в iCloud. " : "")
+                             + (PhotoScanner.sharedKnown ? "Файлы общей медиатеки в похожих не учитываются. " : "")
+                             + "С включёнными Фото iCloud удаление стирает файл и из iCloud, и с других устройств. "
+                             + CategoryView.recentlyDeletedNote)
                     }
                 }
             }

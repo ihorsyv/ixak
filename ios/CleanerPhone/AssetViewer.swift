@@ -22,7 +22,7 @@ struct AssetViewer: View {
         ZStack {
             Color.black.ignoresSafeArea()
             TabView(selection: $current) {
-                ForEach(target.items) { AssetPage(id: $0.id).tag($0.id) }
+                ForEach(target.items) { AssetPage(id: $0.id, isCurrent: $0.id == current).tag($0.id) }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
@@ -61,6 +61,7 @@ struct AssetViewer: View {
 
 struct AssetPage: View {
     let id: String
+    let isCurrent: Bool   // TabView готовит соседние страницы заранее, грузим только открытую
     @State private var image: UIImage?
     @State private var player: AVPlayer?
     @State private var failed = false
@@ -77,7 +78,7 @@ struct AssetPage: View {
                 ProgressView().tint(.white)
             }
         }
-        .task { await load() }
+        .task(id: isCurrent) { if isCurrent { await load() } else { player?.pause() } }
         .onDisappear { player?.pause() }
     }
 

@@ -13,7 +13,7 @@ struct CategoryView: View {
     @State private var selected: Set<String> = []
     @State private var viewer: ViewerTarget?
     @State private var failed = false
-    @State private var preselected = false
+    @State private var deleting = false   // второе нажатие во время удаления игнорируется
     @State private var askDelete = false
 
     private var groups: [ItemGroup] { lib.result.groups(for: category) }
@@ -24,7 +24,18 @@ struct CategoryView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 Text(hint).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
                 ForEach(groups) { g in
-                    if category.isGrouped { Text("Группа \(g.id)").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12) }
+                    if category.isGrouped {
+                        HStack {
+                            Text("Группа \(g.id)").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            // Явное действие пользователя: приложение само ничего не отмечает.
+                            Button("Отметить все, кроме первого") {
+                                for item in g.items.dropFirst() where !item.shared { selected.insert(item.id) }
+                            }
+                            .font(.caption)
+                        }
+                        .padding(.horizontal, 12)
+                    }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                         ForEach(g.items) { item in
                             Thumb(item: item, selected: selected.contains(item.id),
@@ -41,7 +52,6 @@ struct CategoryView: View {
             .padding(.horizontal, 2)
         }
         .navigationTitle(category.title)
-        .onAppear { if !preselected { preselect(); preselected = true } }
         .safeAreaInset(edge: .bottom) { bottomBar }
         .fullScreenCover(item: $viewer) { t in
             AssetViewer(target: t, selected: $selected)
@@ -54,11 +64,16 @@ struct CategoryView: View {
         }
     }
 
-    private var hint: String { baseHint + " Значок с двумя людьми: файл в общей медиатеке." }
+    private var hint: String {
+        baseHint + (PhotoScanner.sharedKnown ? " Значок с двумя людьми: файл в общей медиатеке." : "")
+            + " \(Self.recentlyDeletedNote)"
+    }
+
+    static let recentlyDeletedNote = "Удалённое 30 дней лежит в «Недавно удалённых», место на iPhone освободится, когда их очистят."
 
     private var baseHint: String {
         switch category {
-        case .similar: "В каждой группе отмечено всё, кроме самого большого кадра. Что не отмечено, то остаётся. Нажмите на фото, чтобы посмотреть крупно."
+        case .similar: "Отметьте кадры, которые не нужны, или нажмите «Отметить все, кроме первого» у группы. Нажмите на фото, чтобы посмотреть крупно."
         case .largeVideos: "Нажмите на видео, чтобы посмотреть. Кружок справа выбирает для удаления."
         default: "Нажмите на фото, чтобы посмотреть крупно. Кружок справа выбирает для удаления."
         }
@@ -75,6 +90,7 @@ struct CategoryView: View {
                     Text("Удалить \(selectedItems.count) (\(formatBytes(bytes)))").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).tint(.red)
+                .disabled(deleting)
             }
             .padding()
             .background(.bar)
@@ -86,6 +102,9 @@ struct CategoryView: View {
         var w: [String] = []
         let shared = selectedItems.filter(\.shared).count
         if shared > 0 { w.append("Из общей медиатеки: \(shared). Они пропадут у всех участников.") }
+        if !PhotoScanner.sharedKnown {
+            w.append("Эта версия iOS не сообщает, какие файлы в общей медиатеке. Если среди выбранных есть общие, они пропадут у всех участников.")
+        }
         if category.isGrouped {
             let whole = groups.filter { g in g.items.allSatisfy { selected.contains($0.id) } }.count
             if whole > 0 { w.append("Групп, где удалятся все кадры: \(whole). От этих серий ничего не останется.") }
@@ -94,11 +113,13 @@ struct CategoryView: View {
     }
 
     private func performDelete() {
+        guard !deleting else { return }
+        deleting = true
         let ids = selected
         Task {
+            defer { deleting = false }
             switch await lib.delete(ids: ids) {
             case .deleted:
-                // Без повторной автоотметки: ручной выбор в остальных группах сохраняется.
                 selected.subtract(ids)
             case .cancelled:
                 break                       // выбор пользователя сохраняется
@@ -112,14 +133,6 @@ struct CategoryView: View {
 
     private func toggle(_ id: String) {
         if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
-    }
-
-    /// Только при первом открытии. Похожие: всё, кроме самого большого кадра. Остальные: ничего.
-    /// Дальше выбор целиком в руках пользователя: не отмечено значит остаётся.
-    private func preselect() {
-        guard category.isGrouped else { return }
-        // Файлы общей медиатеки заранее не отмечаем: удаление уберёт их у всех участников.
-        selected = Set(groups.flatMap { g in g.items.filter { $0.id != g.keeperID && !$0.shared }.map(\.id) })
     }
 }
 

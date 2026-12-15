@@ -39,9 +39,10 @@ enum PhotoScanner {
                     result.screenshots.append(makeItem(asset))
                     return
                 }
-                guard let cg = thumbnail(asset, side: 256) else { return }
+                // Пропущенное фото разрывает серию: кадры по обе стороны не склеиваем.
+                guard let cg = thumbnail(asset, side: 256) else { flush(); return }
 
-                guard let print = featurePrint(cg) else { return }
+                guard let print = featurePrint(cg) else { flush(); return }
                 // Без даты съёмки окно в 5 минут не проверить, такие фото в группы не берём.
                 guard let date = asset.creationDate else { flush(); return }
                 if let a = anchor, let last = lastDate,
@@ -63,7 +64,8 @@ enum PhotoScanner {
             autoreleasepool {
                 let asset = videos.object(at: i)
                 let item = makeItem(asset)
-                if item.bytes >= largeVideoBytes { result.largeVideos.append(item) }
+                if !item.sizeKnown { result.unknownSizeVideos += 1 }
+                else if item.bytes >= largeVideoBytes { result.largeVideos.append(item) }
             }
             if i % 10 == 0 { progress(Double(photos.count + i) / Double(total)) }
         }
@@ -75,14 +77,17 @@ enum PhotoScanner {
     /// Размер оригинала и та его часть, что реально лежит на iPhone.
     /// При «Оптимизации хранилища» оригинал живёт только в iCloud, на телефоне его нет.
     static func makeItem(_ asset: PHAsset) -> Item {
-        var total: Int64 = 0, local: Int64 = 0
+        var total: Int64 = 0, local: Int64 = 0, known = true
         for r in PHAssetResource.assetResources(for: asset) {
+            if r.dataSize == nil { known = false }
             let size = Int64(r.dataSize ?? 0)   // публичный API iOS 27; nil = размер ещё неизвестен
             total += size
             if localKnown, (privateValue(r, "locallyAvailable") as? Bool) == true { local += size }
         }
-        return Item(id: asset.localIdentifier, bytes: total, localBytes: localKnown ? local : total,
-                    shared: isShared(asset))
+        // Неизвестный размер честно 0, а не догадка: см. sizeKnown.
+        return Item(id: asset.localIdentifier, bytes: known ? total : 0,
+                    localBytes: known ? (localKnown ? local : total) : 0,
+                    shared: isShared(asset), sizeKnown: known)
     }
 
     /// Лежит ли файл на iPhone, знает только скрытое свойство. Если в новой iOS его нет,
