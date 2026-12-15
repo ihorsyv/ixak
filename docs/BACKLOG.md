@@ -14,3 +14,9 @@
 - Removing only the preferences file of an orphan hides its other folders from the next scan.
 - Two different apps with the same name can share one ~/Library folder.
 - Folder symlinks and apps nested deeper than three levels are not scanned.
+
+## iOS app (ios/)
+- Scan results go stale when the library changes in Photos: register a PHPhotoLibraryChangeObserver and drop missing ids from the result (review 2026-12-15).
+- Video compression is parked on branch `ios-video-compress`. Open before it can return: count savings by bytes on this iPhone (an iCloud-only original grows local use) and say space frees after Recently Deleted is emptied; re-fetch originals before commit so one vanished video does not drop the batch; clean leftover .mov files in tmp on launch; take the export error text from PHImageErrorKey (review 2026-12-15).
+- Large categories (thousands of screenshots): each thumbnail runs PHAsset.fetchAssets on the main thread. Fetch a category's assets once and pass PHAsset down (review 2026-12-15).
+- Thumbnail requests are not cancelled when a cell scrolls away (keep the PHImageRequestID, cancel in withTaskCancellationHandler); selectedItems is recomputed several times per render. Both matter only with thousands of files (review 2026-12-15).

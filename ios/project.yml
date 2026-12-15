@@ -1,0 +1,30 @@
+name: CleanerPhone
+options:
+  bundleIdPrefix: com.ixak
+  deploymentTarget:
+    iOS: "27.0"
+targets:
+  CleanerPhone:
+    type: application
+    platform: iOS
+    sources: [CleanerPhone]
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
+    info:
+      path: CleanerPhone/Info.plist
+      properties:
+        CFBundleDisplayName: iXAK
+        CFBundleDevelopmentRegion: ru
+        CFBundleLocalizations: [ru]
+        NSPhotoLibraryUsageDescription: iXAK ищет дубликаты, скриншоты и большие видео, чтобы освободить место. Все данные обрабатываются только на устройстве.
+        UILaunchScreen: {}
+        PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ixak.cleanerphone
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

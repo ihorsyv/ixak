@@ -6,3 +6,6 @@ DerivedData/
 build/
 Resources/AppIcon.iconset/
 *.zip
+build-sim/
+Local.xcconfig
+ios/CleanerPhone/Info.plist

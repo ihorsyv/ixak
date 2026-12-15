@@ -1,0 +1,202 @@
+import SwiftUI
+import Photos
+
+struct ViewerTarget: Identifiable {
+    let id: String        // с какого файла открыть
+    let items: [Item]
+    let groupID: Int?
+}
+
+struct CategoryView: View {
+    let category: Category
+    @Environment(Library.self) private var lib
+    @State private var selected: Set<String> = []
+    @State private var viewer: ViewerTarget?
+    @State private var failed = false
+    @State private var deleting = false   // второе нажатие во время удаления игнорируется
+    @State private var askDelete = false
+
+    private var groups: [ItemGroup] { lib.result.groups(for: category) }
+    private var selectedItems: [Item] { groups.flatMap(\.items).filter { selected.contains($0.id) } }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                Text(hint).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
+                ForEach(groups) { g in
+                    if category.isGrouped {
+                        HStack {
+                            Text("Группа \(g.id)").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            // Явное действие пользователя: приложение само ничего не отмечает.
+                            Button("Отметить все, кроме первого") {
+                                for item in g.items.dropFirst() where !item.shared { selected.insert(item.id) }
+                            }
+                            .font(.caption)
+                        }
+                        .padding(.horizontal, 12)
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+                        ForEach(g.items) { item in
+                            Thumb(item: item, selected: selected.contains(item.id),
+                                  onToggle: { toggle(item.id) })
+                                .onTapGesture {
+                                    viewer = ViewerTarget(id: item.id, items: g.items,
+                                                          groupID: category.isGrouped ? g.id : nil)
+                                }
+                        }
+                    }
+                }
+                if groups.isEmpty { Text("Ничего не найдено").foregroundStyle(.secondary).padding() }
+            }
+            .padding(.horizontal, 2)
+        }
+        .navigationTitle(category.title)
+        .safeAreaInset(edge: .bottom) { bottomBar }
+        .fullScreenCover(item: $viewer) { t in
+            AssetViewer(target: t, selected: $selected)
+        }
+        .alert("Не удалось удалить", isPresented: $failed) { Button("OK", role: .cancel) {} }
+        .confirmationDialog("Удалить \(selectedItems.count)?", isPresented: $askDelete, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) { performDelete() }
+        } message: {
+            Text(deleteWarnings.joined(separator: "\n"))
+        }
+    }
+
+    private var hint: String {
+        baseHint + (PhotoScanner.sharedKnown ? " Значок с двумя людьми: файл в общей медиатеке." : "")
+            + " \(Self.recentlyDeletedNote)"
+    }
+
+    static let recentlyDeletedNote = "Удалённое 30 дней лежит в «Недавно удалённых», место на iPhone освободится, когда их очистят."
+
+    private var baseHint: String {
+        switch category {
+        case .similar: "Отметьте кадры, которые не нужны, или нажмите «Отметить все, кроме первого» у группы. Нажмите на фото, чтобы посмотреть крупно."
+        case .largeVideos: "Нажмите на видео, чтобы посмотреть. Кружок справа выбирает для удаления."
+        default: "Нажмите на фото, чтобы посмотреть крупно. Кружок справа выбирает для удаления."
+        }
+    }
+
+    @ViewBuilder private var bottomBar: some View {
+        if !selectedItems.isEmpty {
+            // Тот же смысл, что в списке категорий: сколько освободится на самом iPhone.
+            let bytes = selectedItems.reduce(Int64(0)) { $0 + (PhotoScanner.localKnown ? $1.localBytes : $1.bytes) }
+            HStack {
+                Button(role: .destructive) {
+                    if deleteWarnings.isEmpty { performDelete() } else { askDelete = true }
+                } label: {
+                    Text("Удалить \(selectedItems.count) (\(formatBytes(bytes)))").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(.red)
+                .disabled(deleting)
+            }
+            .padding()
+            .background(.bar)
+        }
+    }
+
+    /// Что стоит переспросить перед удалением: общие файлы и группы, где не остаётся ни одного кадра.
+    private var deleteWarnings: [String] {
+        var w: [String] = []
+        let shared = selectedItems.filter(\.shared).count
+        if shared > 0 { w.append("Из общей медиатеки: \(shared). Они пропадут у всех участников.") }
+        if !PhotoScanner.sharedKnown {
+            w.append("Эта версия iOS не сообщает, какие файлы в общей медиатеке. Если среди выбранных есть общие, они пропадут у всех участников.")
+        }
+        if category.isGrouped {
+            let whole = groups.filter { g in g.items.allSatisfy { selected.contains($0.id) } }.count
+            if whole > 0 { w.append("Групп, где удалятся все кадры: \(whole). От этих серий ничего не останется.") }
+        }
+        return w
+    }
+
+    private func performDelete() {
+        guard !deleting else { return }
+        deleting = true
+        let ids = selected
+        Task {
+            defer { deleting = false }
+            switch await lib.delete(ids: ids) {
+            case .deleted:
+                selected.subtract(ids)
+            case .cancelled:
+                break                       // выбор пользователя сохраняется
+            case .failed:
+                failed = true
+            }
+            // Исчезнувшие в «Фото» файлы убраны из списков, убираем их и из выбора.
+            selected.formIntersection(groups.flatMap(\.items).map(\.id))
+        }
+    }
+
+    private func toggle(_ id: String) {
+        if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+    }
+}
+
+struct Thumb: View {
+    let item: Item
+    let selected: Bool
+    let onToggle: () -> Void
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.gray.opacity(0.15)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+            .clipped()
+            .contentShape(Rectangle())
+            .overlay(alignment: .topTrailing) {
+                Button(action: onToggle) {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selected ? .red : .white)
+                        .shadow(radius: 2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 3) {
+                    if item.shared { Image(systemName: "person.2.fill") }
+                    // Размер 0 значит «ещё неизвестен», а не «в iCloud».
+                    if item.bytes > 0, item.localBytes == 0 { Image(systemName: "icloud") }
+                    Text(item.bytes > 0 ? formatBytes(item.bytes) : "размер ?")
+                }
+                .font(.caption2).padding(2).background(.black.opacity(0.6)).foregroundStyle(.white).padding(2)
+            }
+            .task {
+                guard image == nil,
+                      let asset = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject else { return }
+                image = await loadImage(asset, side: 300, highQuality: false)
+            }
+    }
+}
+
+/// Загрузка картинки ровно с одним ответом, даже если Photos шлёт черновик и финал.
+func loadImage(_ asset: PHAsset, side: CGFloat, highQuality: Bool) async -> UIImage? {
+    await withCheckedContinuation { cont in
+        let o = PHImageRequestOptions()
+        o.deliveryMode = highQuality ? .highQualityFormat : .opportunistic
+        // Миниатюры iOS всегда держит на телефоне, в iCloud идём только за крупной картинкой.
+        o.isNetworkAccessAllowed = highQuality
+        // Ответы Photos могут приходить с разных потоков: состояние под замком.
+        let lock = NSLock()
+        var resumed = false
+        var draft: UIImage?   // черновик: без сети для файлов только в iCloud финал придёт пустым
+        PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side),
+                                               contentMode: .aspectFill, options: o) { img, info in
+            lock.lock(); defer { lock.unlock() }
+            guard !resumed else { return }
+            let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+            let failed = info?[PHImageErrorKey] != nil || (info?[PHImageCancelledKey] as? Bool) == true
+            // «Файл в iCloud» без сети тоже окончательный ответ, лучше уже не будет.
+            let inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) == true
+            if degraded && !failed && !inCloud { draft = img ?? draft; return }
+            resumed = true
+            cont.resume(returning: img ?? draft)
+        }
+    }
+}
