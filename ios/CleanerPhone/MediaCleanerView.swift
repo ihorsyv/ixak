@@ -18,7 +18,7 @@ struct MediaCleanerView: View {
                         Button("Сканировать снова") { Task { await lib.scan() } }
                     case .scanning(let p):
                         VStack(alignment: .leading) {
-                            Text("Сканирование \(Int(p * 100))%")
+                            Text("Сканирование \(Int(p * 100))%. Экран не погаснет, пока идёт скан.")
                             ProgressView(value: p)
                         }
                     case .done:
@@ -58,6 +58,15 @@ struct MediaCleanerView: View {
             .navigationDestination(for: Category.self) { CategoryView(category: $0) }
     }
 
+    private func rowCount(_ c: Category) -> String {
+        let n = lib.result.count(for: c)
+        switch c {
+        case .duplicates: return "\(n) личных копий"
+        case .similar: return "\(n) личных кадров"
+        default: return "\(n) шт."
+        }
+    }
+
     private func row(_ c: Category) -> some View {
         let s = lib.result.saving(for: c)
         return HStack {
@@ -65,7 +74,7 @@ struct MediaCleanerView: View {
             VStack(alignment: .leading) {
                 Text(c.title)
                 let extra = lib.result.sharedExtra(for: c)
-                Text(c.isGrouped ? "\(lib.result.count(for: c)) личных копий" : "\(lib.result.count(for: c)) шт.")
+                Text(rowCount(c))
                     .font(.caption).foregroundStyle(.secondary)
                 if extra > 0 {
                     // Общие файлы удалятся у всех участников, поэтому «Все, кроме первого» их не отмечает.

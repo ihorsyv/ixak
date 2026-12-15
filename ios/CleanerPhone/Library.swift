@@ -13,6 +13,9 @@ final class Library {
     func scan() async {
         if case .scanning = state { return }   // повторное нажатие не запускает второй скан
         state = .scanning(0)
+        // Когда гаснет экран, iOS замораживает приложение и скан встаёт: не даём экрану гаснуть.
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = false }
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else { state = .denied; return }
         limited = status == .limited
