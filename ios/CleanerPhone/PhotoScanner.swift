@@ -104,7 +104,10 @@ enum PhotoScanner {
         result.largeVideos.sort { $0.bytes > $1.bytes }
         let all = result.screenshots + result.largeVideos + result.similar.flatMap(\.items)
             + result.duplicates.flatMap(\.items)
-        result.localKnown = all.contains(where: \.localKnown)
+        // Деление «на iPhone / в iCloud» показываем, только если оно известно для всех файлов с известным размером:
+        // иначе у неизвестных в «на iPhone» попал бы их полный размер.
+        let sized = all.filter(\.sizeKnown)
+        result.localKnown = !sized.isEmpty && sized.allSatisfy(\.localKnown)
         progress(1)
         return result
     }
@@ -224,8 +227,11 @@ enum PhotoScanner {
     /// Ролики только в iCloud (файла на iPhone нет) пропускаются.
     static func confirmedVideoDuplicateGroups(_ videos: [PHAsset], progress: (Double) -> Void) -> [[PHAsset]] {
         var frames: [Int: [VNFeaturePrintObservation]?] = [:]
+        // Общий лимит времени на этап: после него новые ролики не разбираем.
+        let deadline = Date().addingTimeInterval(120)
         func framesOf(_ i: Int) -> [VNFeaturePrintObservation]? {
             if let cached = frames[i] { return cached }
+            if Date() > deadline { return nil }
             var out: [VNFeaturePrintObservation]?
             autoreleasepool { out = videoPrints(videos[i]) }
             frames[i] = out
@@ -250,11 +256,14 @@ enum PhotoScanner {
         let lock = NSLock()
         var loaded: AVAsset?
         let sem = DispatchSemaphore(value: 0)
-        PHImageManager.default().requestAVAsset(forVideo: asset, options: o) { a, _, _ in
+        let requestID = PHImageManager.default().requestAVAsset(forVideo: asset, options: o) { a, _, _ in
             lock.lock(); loaded = a; lock.unlock(); sem.signal()
         }
-        // Зависший запрос не должен останавливать весь скан: через 10 секунд ролик пропускаем.
-        guard sem.wait(timeout: .now() + 10) == .success else { return nil }
+        // Зависший запрос не должен останавливать весь скан: через 5 секунд отменяем его и ролик пропускаем.
+        guard sem.wait(timeout: .now() + 5) == .success else {
+            PHImageManager.default().cancelImageRequest(requestID)
+            return nil
+        }
         lock.lock(); let av = loaded; lock.unlock()
         guard let av else { return nil }
         let gen = AVAssetImageGenerator(asset: av)
