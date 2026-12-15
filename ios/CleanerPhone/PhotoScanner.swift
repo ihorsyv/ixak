@@ -16,7 +16,7 @@ enum PhotoScanner {
         let videos = PHAsset.fetchAssets(with: .video, options: opts)
         let total = max(photos.count + videos.count, 1)
 
-        var byHash: [UInt64: [PHAsset]] = [:]   // дубликаты ищутся по всей медиатеке, не только рядом по времени
+        var hashed: [(hash: UInt64, asset: PHAsset)] = []   // дубликаты ищутся по всей медиатеке, не только рядом по времени
         var cluster: [PHAsset] = []
         var anchor: VNFeaturePrintObservation?
         var lastDate: Date?
@@ -42,7 +42,7 @@ enum PhotoScanner {
                 }
                 // Пропущенное фото разрывает серию: кадры по обе стороны не склеиваем.
                 guard let cg = thumbnail(asset, side: 256) else { flush(); return }
-                if let h = dHash(cg) { byHash[h, default: []].append(asset) }
+                if let h = dHash(cg) { hashed.append((h, asset)) }
 
                 guard let print = featurePrint(cg) else { flush(); return }
                 // Без даты съёмки окно в 5 минут не проверить, такие фото в группы не берём.
@@ -65,7 +65,7 @@ enum PhotoScanner {
         // Дубликаты. Одинаковый грубый хэш только кандидат: каждое совпадение подтверждается
         // сравнением по Vision и по пропорциям кадра, иначе два снимка одной сцены сошли бы за копии.
         var groupsFound: [[PHAsset]] = []
-        for assets in byHash.values where assets.count >= 2 {
+        for assets in nearHashGroups(hashed) {
             groupsFound += confirmDuplicates(assets)
         }
         // Внутри группы первым идёт лучший файл: больше пикселей, потом больше вес, потом раньше снят.
@@ -165,6 +165,36 @@ enum PhotoScanner {
     }
 
     static let duplicateDistance: Float = 0.15   // расстояние Vision между копиями, меньше = строже
+    static let hashBits = 10                     // сколько из 64 бит хэша могут отличаться у копий
+
+    /// Группы снимков, чьи хэши отличаются не более чем на hashBits бит (связные цепочки).
+    /// Точное совпадение не годится: Photos строит миниатюру каждому снимку отдельно, и у копии
+    /// она может отличаться на пару пикселей, то есть на несколько бит.
+    /// 16 полос по 4 бита: при отличии до 15 бит хотя бы одна полоса совпадает точно,
+    /// поэтому сравниваем только снимки с общей полосой, а не все пары.
+    static func nearHashGroups(_ items: [(hash: UInt64, asset: PHAsset)]) -> [[PHAsset]] {
+        var parent = Array(0..<items.count)
+        func find(_ x: Int) -> Int {
+            var x = x
+            while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }
+            return x
+        }
+        for band in 0..<16 {
+            var buckets: [UInt64: [Int]] = [:]
+            for (i, it) in items.enumerated() { buckets[(it.hash >> UInt64(band * 4)) & 0xF, default: []].append(i) }
+            for ids in buckets.values where ids.count >= 2 {
+                for (n, i) in ids.enumerated() {
+                    for j in ids[(n + 1)...] where (items[i].hash ^ items[j].hash).nonzeroBitCount <= hashBits {
+                        let a = find(i), b = find(j)
+                        if a != b { parent[a] = b }
+                    }
+                }
+            }
+        }
+        var comps: [Int: [PHAsset]] = [:]
+        for i in items.indices { comps[find(i), default: []].append(items[i].asset) }
+        return comps.values.filter { $0.count >= 2 }
+    }
     static let aspectTolerance = 0.02            // допустимая разница пропорций кадра
 
     /// Из кандидатов с одним хэшем оставляет только подтверждённые копии (жадно, по первому в группе).
