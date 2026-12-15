@@ -41,8 +41,8 @@ extension Tool {
                 case .done:
                     let t = lib.result.totalSaving()
                     return PhotoScanner.localKnown
-                        ? "Можно освободить на iPhone: \(formatBytes(t.local))"
-                        : "Можно освободить: \(formatBytes(t.total))"
+                        ? "Кандидаты на удаление: до \(formatBytes(t.local)) на iPhone"
+                        : "Кандидаты на удаление: до \(formatBytes(t.total))"
                 case .scanning(let p): return "Сканирование \(Int(p * 100))%"
                 default: return "Похожие фото, скриншоты, большие видео, размытые кадры"
                 }

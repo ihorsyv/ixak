@@ -94,8 +94,12 @@ struct AssetPage: View {
     }
 
     private func load() async {
-        guard image == nil, player == nil,
-              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return }
+        guard image == nil, player == nil else { return }
+        // Файл могли удалить в «Фото» или заменить сжатием после сканирования.
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+            failed = true
+            return
+        }
         if asset.mediaType == .video {
             let o = PHVideoRequestOptions()
             o.isNetworkAccessAllowed = true

@@ -14,6 +14,7 @@ final class Library {
         var skipped = 0
         var finished = false
         var cancelled = false
+        var committing = false   // ждём ответа iOS на замену, остановить уже нельзя
         var message: String?
         var log: [String] = []   // по строке на каждое пропущенное видео, с причиной
     }
@@ -62,7 +63,9 @@ final class Library {
     }
 
     /// Сжимает по одному, потом заменяет все оригиналы одним подтверждением.
-    func compress(_ items: [Item]) async {
+    /// Возвращает id заменённых оригиналов, чтобы снять с них отметку.
+    @discardableResult
+    func compress(_ items: [Item]) async -> Set<String> {
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = false }
         compression = CompressState(total: items.count)
@@ -100,18 +103,22 @@ final class Library {
             compression?.saved = 0
             compression?.message = "Остановлено. Оригиналы не тронуты."
             compression?.finished = true
-            return
+            return []
         }
+        var replaced = Set<String>()
         if !outputs.isEmpty {
+            compression?.committing = true
             do {
                 try await VideoCompressor.commit(outputs)
-                result.remove(ids: Set(outputs.map(\.original.localIdentifier)))
+                replaced = Set(outputs.map(\.original.localIdentifier))
+                result.remove(ids: replaced)
             } catch {
                 compression?.saved = 0
                 compression?.message = "Замена отменена, оригиналы не тронуты: \(error.localizedDescription)"
             }
         }
         compression?.finished = true
+        return replaced
     }
 
     nonisolated static func storage() -> (free: Int64, total: Int64)? {

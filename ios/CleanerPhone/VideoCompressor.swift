@@ -149,6 +149,8 @@ enum VideoCompressor {
                     req.creationDate = o.original.creationDate
                     req.location = o.original.location
                     req.isFavorite = o.original.isFavorite
+                    // Сканер скрытые не видит, но видео могли скрыть уже после сканирования.
+                    req.isHidden = o.original.isHidden
                 }
                 PHAssetChangeRequest.deleteAssets(outputs.map(\.original) as NSArray)
             }

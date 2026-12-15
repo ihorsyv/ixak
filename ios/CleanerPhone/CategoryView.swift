@@ -76,8 +76,8 @@ struct CategoryView: View {
         .confirmationDialog("Сжать \(selected.count) видео?", isPresented: $askCompress, titleVisibility: .visible) {
             Button("Сжать") {
                 let items = selectedItems
-                selected = []
-                Task { await lib.compress(items) }
+                // Отметки снимаются только с реально заменённых: при отказе или остановке выбор остаётся.
+                Task { selected.subtract(await lib.compress(items)) }
             }
         } message: {
             Text("Каждое видео пересохранится в 1080p HEVC. Дата и место съёмки сохранятся, из альбомов видео пропадёт. Оригиналы уйдут в «Недавно удалённые». Держите приложение открытым.")
@@ -242,10 +242,14 @@ struct CompressSheet: View {
                     Text("Уже сэкономлено \(formatBytes(c.saved))").font(.footnote).foregroundStyle(.secondary)
                     Text("Не закрывайте приложение и не блокируйте экран. В конце iOS спросит разрешение заменить оригиналы.")
                         .font(.footnote).multilineTextAlignment(.center)
-                    Button(c.cancelled ? "Остановлю после текущего видео…" : "Остановить после текущего видео", role: .destructive) {
-                        lib.stopCompression()
+                    if c.committing {
+                        Text("Заменяю оригиналы…").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Button(c.cancelled ? "Остановлю после текущего видео…" : "Остановить после текущего видео", role: .destructive) {
+                            lib.stopCompression()
+                        }
+                        .disabled(c.cancelled)
                     }
-                    .disabled(c.cancelled)
                 }
             }
         }
