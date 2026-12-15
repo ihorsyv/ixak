@@ -6,7 +6,9 @@ Everything runs on the device. Nothing is sent anywhere.
 
 ## What it does
 
-- **Similar photos** - bursts and near duplicates taken within 5 minutes of each other (Vision feature prints). Nothing is ticked automatically: you tick what to delete, or use "tick all but the first" on a group. Unticked means kept.
+- **Duplicates** - practically identical photos anywhere in the library, also copies saved months apart. Found by a 64-bit difference hash of a 9x8 grayscale copy, so a resized or recompressed copy matches. Plain and nearly plain frames (sky, a wall, a black shot) are not hashed, so they never match each other. The earliest copy comes first.
+- **Series** - similar but not identical shots taken within 5 minutes of each other (Vision feature prints). Photos already listed as duplicates are not repeated here.
+- Nothing is ticked automatically: you tick what to delete, or use "tick all but the first" on a group. Unticked means kept.
 - **Screenshots**
 - **Large videos** (100 MB and up), biggest first. Videos whose size iOS has not reported yet are counted and listed as "not checked", not guessed.
 - Sizes are shown twice: what leaves this iPhone, and the full size including iCloud.
@@ -18,7 +20,7 @@ Deleting moves files to Recently Deleted (30 days); the space on the iPhone come
 
 - Two flags come from private properties, which would not pass App Store review: `participatesInLibraryScope` on `PHAsset` (Shared Library) and `locallyAvailable` on `PHAssetResource` (is the file on this iPhone). Both are checked with `responds(to:)` on each object (Photos returns private subclasses, so a class-level check is wrong). If a future iOS drops them, the app shows only the full size and says on screen that it cannot tell Shared Library files apart. File sizes use the public `dataSize` (iOS 27).
 - With limited photo access only the chosen photos are scanned; the app says so.
-- Similar photos are only compared with neighbours in time. A copy saved a month later is not found.
+- Series are only compared with neighbours in time. Duplicates are not, but they must hash identically: a cropped or filtered copy is not found.
 
 ## Removed: blurry shots
 

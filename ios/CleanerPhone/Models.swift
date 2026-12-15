@@ -15,24 +15,26 @@ struct ItemGroup: Identifiable {
 }
 
 enum Category: String, CaseIterable, Identifiable {
-    case similar, screenshots, largeVideos
+    case duplicates, similar, screenshots, largeVideos
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .similar: "Похожие фото"
+        case .duplicates: "Дубликаты"
+        case .similar: "Похожие серии"
         case .screenshots: "Скриншоты"
         case .largeVideos: "Большие видео"
         }
     }
     var icon: String {
         switch self {
+        case .duplicates: "doc.on.doc"
         case .similar: "square.on.square"
         case .screenshots: "iphone"
         case .largeVideos: "video"
         }
     }
-    var isGrouped: Bool { self == .similar }
+    var isGrouped: Bool { self == .duplicates || self == .similar }
 }
 
 struct Saving {
@@ -41,7 +43,8 @@ struct Saving {
 }
 
 struct ScanResult {
-    var similar: [ItemGroup] = []
+    var duplicates: [ItemGroup] = []   // практически одинаковые кадры, в любое время
+    var similar: [ItemGroup] = []      // серии: похожие кадры в пределах 5 минут
     var screenshots: [Item] = []
     var largeVideos: [Item] = []
     var unknownSizeVideos = 0   // iOS ещё не сообщила размер, проверить не смогли
@@ -50,15 +53,16 @@ struct ScanResult {
 
     func groups(for c: Category) -> [ItemGroup] {
         switch c {
+        case .duplicates: return duplicates
         case .similar: return similar
         case .screenshots: return screenshots.isEmpty ? [] : [ItemGroup(id: 0, items: screenshots)]
         case .largeVideos: return largeVideos.isEmpty ? [] : [ItemGroup(id: 0, items: largeVideos)]
         }
     }
 
-    /// Кандидаты на удаление: в похожих без «лучшего» кадра каждой группы.
+    /// Кандидаты на удаление, верхняя граница.
     private func candidates(for c: Category) -> [Item] {
-        // Похожие: как кнопка «Отметить все, кроме первого». Это верхняя граница.
+        // Группы: как кнопка «Отметить все, кроме первого».
         groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst()) : g.items }
     }
     func saving(for c: Category) -> Saving {
@@ -66,7 +70,7 @@ struct ScanResult {
     }
     func count(for c: Category) -> Int { candidates(for: c).count }
 
-    /// Итог по всем категориям. Пересечений сейчас нет, но файл считаем один раз на случай новых категорий.
+    /// Итог по всем категориям. Файл считаем один раз, даже если он попал в две категории.
     func totalSaving() -> Saving {
         var seen = Set<String>()
         return Category.allCases.flatMap { candidates(for: $0) }.reduce(into: Saving()) { s, item in
@@ -79,7 +83,13 @@ struct ScanResult {
     mutating func remove(ids: Set<String>) {
         screenshots.removeAll { ids.contains($0.id) }
         largeVideos.removeAll { ids.contains($0.id) }
-        similar = similar.compactMap { g in
+        duplicates = Self.removing(ids, from: duplicates)
+        similar = Self.removing(ids, from: similar)
+    }
+
+    /// Группа без удалённых файлов; если остался один кадр, группа больше не нужна.
+    static func removing(_ ids: Set<String>, from groups: [ItemGroup]) -> [ItemGroup] {
+        groups.compactMap { g in
             let left = g.items.filter { !ids.contains($0.id) }
             return left.count >= 2 ? ItemGroup(id: g.id, items: left) : nil
         }

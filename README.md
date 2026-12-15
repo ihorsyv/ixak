@@ -3,13 +3,13 @@
 Two small offline tools, built by [Ihor SYVASH](https://cv-syvash.vercel.app) for his own use and shared as a portfolio piece:
 
 - **IXAK for Mac** - hardware diagnostics, battery health and safe cache cleanup. Described below.
-- **iXAK for iPhone** - finds similar photos, screenshots and large videos to free up space in the photo library. In [`ios/`](ios/README.md).
+- **iXAK for iPhone** - finds duplicate photos, similar shots, screenshots and large videos to free up space in the photo library. In [`ios/`](ios/README.md).
 
 Both work on the device only, with no accounts, telemetry or ads.
 
 ## iPhone app in short
 
-- Groups similar photos (shots within 5 minutes that look alike), lists screenshots and videos over 100 MB.
+- Finds duplicates (practically identical photos, even saved months apart) and series (similar but not identical shots taken within 5 minutes), and lists screenshots and videos over 100 MB.
 - Shows each file full screen before you delete it. Nothing is ticked for deletion automatically.
 - Shows separately how much space leaves this iPhone and how much only leaves iCloud.
 - Marks files from the iCloud Shared Library and asks before deleting them, since that removes them for everyone.
@@ -62,7 +62,7 @@ downloaded file is genuine. Local builds with uncommitted changes (`-dirty`) do 
 ### iPhone
 
 - No network requests of its own. The portfolio link on the About screen opens in Safari only when tapped. When you open a photo or video that is stored only in iCloud, iOS downloads it through the Photos framework, as the Photos app would.
-- Photo analysis (similar photos) runs on the device with Apple's Vision framework.
+- Photo analysis (duplicates and series) runs on the device: a small image hash and Apple's Vision framework.
 - Nothing is stored between launches, so nothing about your library stays in the app.
 - Deleting always goes through the iOS confirmation dialog, and files go to Recently Deleted.
 

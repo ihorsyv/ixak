@@ -16,6 +16,7 @@ enum PhotoScanner {
         let videos = PHAsset.fetchAssets(with: .video, options: opts)
         let total = max(photos.count + videos.count, 1)
 
+        var byHash: [UInt64: [PHAsset]] = [:]   // дубликаты ищутся по всей медиатеке, не только рядом по времени
         var cluster: [PHAsset] = []
         var anchor: VNFeaturePrintObservation?
         var lastDate: Date?
@@ -41,6 +42,7 @@ enum PhotoScanner {
                 }
                 // Пропущенное фото разрывает серию: кадры по обе стороны не склеиваем.
                 guard let cg = thumbnail(asset, side: 256) else { flush(); return }
+                if let h = dHash(cg) { byHash[h, default: []].append(asset) }
 
                 guard let print = featurePrint(cg) else { flush(); return }
                 // Без даты съёмки окно в 5 минут не проверить, такие фото в группы не берём.
@@ -60,6 +62,17 @@ enum PhotoScanner {
         }
         flush()
 
+        // Дубликаты: одинаковый отпечаток 9×8. Внутри группы порядок по дате, первым идёт самый ранний.
+        var dupID = 1
+        for assets in byHash.values.sorted(by: { ($0[0].creationDate ?? .distantPast) < ($1[0].creationDate ?? .distantPast) })
+        where assets.count >= 2 {
+            result.duplicates.append(ItemGroup(id: dupID, items: assets.map(makeItem)))
+            dupID += 1
+        }
+        // Копии, которые уже в «Дубликатах» (кроме первой), из серий убираем, чтобы не показывать дважды.
+        let dupExtra = Set(result.duplicates.flatMap { $0.items.dropFirst().map(\.id) })
+        result.similar = ScanResult.removing(dupExtra, from: result.similar)
+
         for i in 0..<videos.count {
             autoreleasepool {
                 let asset = videos.object(at: i)
@@ -71,6 +84,7 @@ enum PhotoScanner {
         }
         result.largeVideos.sort { $0.bytes > $1.bytes }
         let all = result.screenshots + result.largeVideos + result.similar.flatMap(\.items)
+            + result.duplicates.flatMap(\.items)
         result.localKnown = all.contains(where: \.localKnown)
         progress(1)
         return result
@@ -127,6 +141,32 @@ enum PhotoScanner {
             contentMode: .aspectFit, options: o
         ) { img, _ in out = img?.cgImage }
         return out
+    }
+
+    /// Разностный хэш: серая копия 9×8, бит = «пиксель ярче соседа справа».
+    /// Не зависит от размера и сжатия, поэтому пересохранённая копия даёт тот же хэш.
+    /// Однотонные и почти однотонные кадры не хэшируем: иначе все чёрные снимки стали бы «дубликатами».
+    static func dHash(_ cg: CGImage) -> UInt64? {
+        let w = 9, h = 8
+        guard let ctx = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ), let raw = ctx.data else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let stride = ctx.bytesPerRow
+        let px = raw.bindMemory(to: UInt8.self, capacity: stride * h)
+        var hash: UInt64 = 0
+        for y in 0..<h {
+            for x in 0..<(w - 1) {
+                hash <<= 1
+                if px[y * stride + x] > px[y * stride + x + 1] { hash |= 1 }
+            }
+        }
+        // Почти однотонный кадр (небо, стена) даёт хэш почти из одних нулей или единиц,
+        // и разные такие снимки могли бы совпасть. Требуем хотя бы 8 переходов в обе стороны.
+        let ones = hash.nonzeroBitCount
+        return (8...56).contains(ones) ? hash : nil
     }
 
     static func featurePrint(_ cg: CGImage) -> VNFeaturePrintObservation? {
