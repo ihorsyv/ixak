@@ -4,6 +4,8 @@ A small offline macOS utility: hardware diagnostics, battery health and safe cac
 
 Built by [Ihor SYVASH](https://cv-syvash.vercel.app). A personal tool, shared as a portfolio piece.
 
+There is also a separate iPhone app for cleaning up the photo library, in [`ios/`](ios/README.md).
+
 ## What it does
 
 - **This Mac** - model and year, chip and CPU/GPU cores, memory and memory pressure, storage and S.M.A.R.T., displays, SIP/FileVault/Gatekeeper/firewall status, uptime; the serial number is hidden by default; a "Copy report" button

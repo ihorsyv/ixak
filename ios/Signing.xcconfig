@@ -1,0 +1,3 @@
+// Команда подписи берётся из Local.xcconfig, его нет в git.
+// Создайте его рядом с этим файлом одной строкой: DEVELOPMENT_TEAM = <ваш Team ID>
+#include? "Local.xcconfig"
