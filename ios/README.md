@@ -24,9 +24,9 @@ Deleting moves files to Recently Deleted (30 days); the space on the iPhone come
 
 A "Blurry shots" category (variance of the Laplacian) was dropped: it found 2 photos on a real library, and each fix for false positives (panoramas, iCloud-only previews) uncovered another. Suggesting sharp photos for deletion is the worst mistake this app can make.
 
-## Video compression
+## Removed for now: video compression
 
-Re-encoding large videos to 1080p HEVC lives on the `ios-video-compress` branch. It is not in this version: every review round found another kind of video it could damage (Shared Library, Cinematic, hidden, edited) and the saved size could be wrong with iCloud storage optimisation.
+An earlier build could re-encode large videos to 1080p HEVC. It is not in this version: every review round found another kind of video it could damage (Shared Library, Cinematic, hidden, edited), and with iCloud storage optimisation the saved size could be wrong. It may come back once the open items in [`docs/BACKLOG.md`](../docs/BACKLOG.md) are solved.
 
 ## Build and install
 

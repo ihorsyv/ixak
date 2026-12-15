@@ -1,12 +1,23 @@
 # IXAK
 
-A small offline macOS utility: hardware diagnostics, battery health and safe cache cleanup.
+Two small offline tools, built by [Ihor SYVASH](https://cv-syvash.vercel.app) for his own use and shared as a portfolio piece:
 
-Built by [Ihor SYVASH](https://cv-syvash.vercel.app). A personal tool, shared as a portfolio piece.
+- **IXAK for Mac** - hardware diagnostics, battery health and safe cache cleanup. Described below.
+- **iXAK for iPhone** - finds similar photos, screenshots and large videos to free up space in the photo library. In [`ios/`](ios/README.md).
 
-There is also a separate iPhone app for cleaning up the photo library, in [`ios/`](ios/README.md).
+Both work on the device only, with no accounts, telemetry or ads.
 
-## What it does
+## iPhone app in short
+
+- Groups similar photos (shots within 5 minutes that look alike), lists screenshots and videos over 100 MB.
+- Shows each file full screen before you delete it. Nothing is ticked for deletion automatically.
+- Shows separately how much space leaves this iPhone and how much only leaves iCloud.
+- Marks files from the iCloud Shared Library and asks before deleting them, since that removes them for everyone.
+- Deleted files go to Recently Deleted for 30 days, as with the Photos app.
+
+It is not on the App Store and needs Xcode to install. Details, limits and build steps: [`ios/README.md`](ios/README.md).
+
+## What the Mac app does
 
 - **This Mac** - model and year, chip and CPU/GPU cores, memory and memory pressure, storage and S.M.A.R.T., displays, SIP/FileVault/Gatekeeper/firewall status, uptime; the serial number is hidden by default; a "Copy report" button
 - **Diagnostics** - CPU stress test (all cores), RAM test (write + verify), disk speed test
@@ -38,6 +49,8 @@ downloaded file is genuine. Local builds with uncommitted changes (`-dirty`) do 
 
 ## Privacy
 
+### Mac
+
 - Operator: Ihor SYVASH, private individual, Ukrainian citizen. Contact: sb.vost@gmail.com.
 - The app works offline. No personal data or information about your Mac is sent anywhere.
 - The network is used only by the "Check for Updates" button: two GitHub API requests (latest release and commit comparison). "Open Release Page" opens the page in the browser. No other data is sent.
@@ -46,13 +59,20 @@ downloaded file is genuine. Local builds with uncommitted changes (`-dirty`) do 
 - To find orphaned files, the app reads only what the process can access. Full Disk Access is granted by you manually and can be revoked in macOS settings.
 - Files are deleted to the Trash with confirmation. The app never deletes anything permanently.
 
-## Install
+### iPhone
+
+- No network requests of its own. The portfolio link on the About screen opens in Safari only when tapped. When you open a photo or video that is stored only in iCloud, iOS downloads it through the Photos framework, as the Photos app would.
+- Photo analysis (similar photos) runs on the device with Apple's Vision framework.
+- Nothing is stored between launches, so nothing about your library stays in the app.
+- Deleting always goes through the iOS confirmation dialog, and files go to Recently Deleted.
+
+## Install (Mac)
 
 Build it yourself (Xcode required):
 
 ```bash
 git clone https://github.com/ihorsyv/ixak.git
-cd ixak/ixak-mac-utility
+cd ixak
 ./Scripts/build_app.sh release --universal
 open build/IXAK.app
 ```
@@ -82,4 +102,5 @@ The package has no install scripts: `IXAK.app` is signed ad-hoc and checked with
 
 ## Requirements
 
-macOS 13+, Intel or Apple Silicon (built as a universal binary).
+- Mac app: macOS 13+, Intel or Apple Silicon (built as a universal binary).
+- iPhone app: iOS 27, Xcode and XcodeGen to build. See [`ios/README.md`](ios/README.md).
