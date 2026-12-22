@@ -145,22 +145,29 @@ struct MonthReviewView: View {
             } else if let current = queue.first {
                 Text("\(doneCount + 1) из \(total)").font(.subheadline).foregroundStyle(.secondary)
                 ZStack {
-                    if queue.count > 1 {
-                        SwipeCard(asset: queue[1]).scaleEffect(0.94).opacity(0.6).allowsHitTesting(false)
+                    // Обе карточки в одном ForEach: следующая, выйдя вперёд, остаётся тем же видом
+                    // с уже загруженной картинкой, а не грузится заново.
+                    ForEach(queue.reversed(), id: \.localIdentifier) { a in
+                        let front = a == current
+                        SwipeCard(asset: a)
+                            .overlay(alignment: .top) { if front { stamp } }
+                            .scaleEffect(front ? 1 : 0.94)
+                            .opacity(front ? 1 : 0.6)
+                            .offset(x: front ? drag.width : 0, y: front ? drag.height * 0.2 : 0)
+                            .rotationEffect(.degrees(front ? Double(drag.width) / 25 : 0))
+                            .zIndex(front ? 1 : 0)
+                            .allowsHitTesting(front)
+                            .gesture(DragGesture()
+                                .onChanged { if !flying { drag = $0.translation } }
+                                .onEnded { v in
+                                    // Карточка уже улетает: короткое касание не возвращает её в центр.
+                                    guard !flying else { return }
+                                    if v.translation.width < -110 { decide(a, delete: true) }
+                                    else if v.translation.width > 110 { decide(a, delete: false) }
+                                    else { withAnimation(.spring) { drag = .zero } }
+                                })
+                            .onTapGesture { viewing = a }
                     }
-                    SwipeCard(asset: current)
-                        .overlay(alignment: .top) { stamp }
-                        .offset(x: drag.width, y: drag.height * 0.2)
-                        .rotationEffect(.degrees(Double(drag.width) / 25))
-                        .gesture(DragGesture()
-                            .onChanged { if !flying { drag = $0.translation } }
-                            .onEnded { v in
-                                if v.translation.width < -110 { decide(current, delete: true) }
-                                else if v.translation.width > 110 { decide(current, delete: false) }
-                                else { withAnimation(.spring) { drag = .zero } }
-                            })
-                        .onTapGesture { viewing = current }
-                        .id(current.localIdentifier)
                 }
                 .padding(.horizontal, 16)
                 buttons(current)
