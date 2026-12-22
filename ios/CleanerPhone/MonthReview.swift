@@ -17,7 +17,8 @@ enum Months {
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         o.predicate = NSPredicate(format: "mediaType == %d || mediaType == %d",
                                   PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
-        let cal = Calendar.current
+        // Всегда григорианский: в японском и других календарях год без эпохи склеил бы разные месяцы.
+        let cal = Calendar(identifier: .gregorian)
         var byKey: [String: (date: Date, ids: [String])] = [:]
         PHAsset.fetchAssets(with: o).enumerateObjects { a, _, _ in
             guard !a.representsBurst, let d = a.creationDate else { return }
@@ -28,6 +29,7 @@ enum Months {
         }
         let f = DateFormatter()
         f.locale = Locale(identifier: "ru_RU")
+        f.calendar = cal
         f.dateFormat = "LLLL yyyy"   // именительный падеж: «декабрь 2026»
         return byKey.keys.sorted(by: >).map { k in
             let v = byKey[k]!
@@ -126,7 +128,6 @@ struct MonthReviewView: View {
     @State private var marked: Set<String> = []
     @State private var history: [String] = []   // для «Назад», только в пределах захода
     @State private var drag: CGSize = .zero
-    @State private var flying = false           // карточка улетает: новые решения не принимаем
     @State private var showSummary = false
     @State private var viewing: PHAsset?
 
@@ -159,10 +160,8 @@ struct MonthReviewView: View {
                             .zIndex(front ? 1 : 0)
                             .allowsHitTesting(front)
                             .gesture(DragGesture()
-                                .onChanged { if !flying { drag = $0.translation } }
+                                .onChanged { drag = $0.translation }
                                 .onEnded { v in
-                                    // Карточка уже улетает: короткое касание не возвращает её в центр.
-                                    guard !flying else { return }
                                     if v.translation.width < -110 { decide(a, delete: true) }
                                     else if v.translation.width > 110 { decide(a, delete: false) }
                                     else { withAnimation(.spring) { drag = .zero } }
@@ -245,7 +244,7 @@ struct MonthReviewView: View {
             round("trash.fill", .red) { decide(current, delete: true) }
                 .accessibilityLabel("Удалить")
             round("arrow.uturn.backward", .gray) { undo() }
-                .disabled(history.isEmpty || flying)
+                .disabled(history.isEmpty)
                 .accessibilityLabel("Назад")
             round("checkmark", .green) { decide(current, delete: false) }
                 .accessibilityLabel("Оставить")
@@ -261,29 +260,21 @@ struct MonthReviewView: View {
         }
     }
 
+    /// Решение применяется сразу, без отложенной анимации: карточка просто плавно исчезает,
+    /// а счётчики, «Итог» и сохранённый прогресс всегда видят одно и то же.
     private func decide(_ a: PHAsset, delete: Bool) {
-        guard !flying else { return }
-        flying = true
-        // Решение сохраняем сразу, до анимации: если уйти с экрана, пока карточка летит,
-        // отложенная запись могла бы взять пустые наборы и стереть прогресс месяца.
         let id = a.localIdentifier
-        var newReviewed = reviewed, newMarked = marked
-        newReviewed.insert(id)
-        if delete { newMarked.insert(id) } else { newMarked.remove(id) }
-        MonthMarks.save(month.id, reviewed: newReviewed, marked: newMarked)
-        withAnimation(.easeIn(duration: 0.18)) { drag = CGSize(width: delete ? -600 : 600, height: drag.height) }
-        Task {
-            try? await Task.sleep(for: .milliseconds(180))
-            reviewed = newReviewed
-            marked = newMarked
+        withAnimation(.easeOut(duration: 0.15)) {
+            reviewed.insert(id)
+            if delete { marked.insert(id) } else { marked.remove(id) }
             history.append(id)
             drag = .zero
-            flying = false
         }
+        save()
     }
 
     private func undo() {
-        guard !flying, let id = history.popLast() else { return }
+        guard let id = history.popLast() else { return }
         reviewed.remove(id)
         marked.remove(id)
         save()
