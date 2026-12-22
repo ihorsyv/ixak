@@ -110,6 +110,10 @@ struct CategoryView: View {
     /// Что стоит переспросить перед удалением: общие файлы и группы, где не остаётся ни одного кадра.
     private var deleteWarnings: [String] {
         var w: [String] = []
+        // Классификатор мог принять нужную бумагу за мусор: документы всегда переспрашиваем.
+        if category == .documents && !selectedItems.isEmpty {
+            w.append("Это снимки документов и чеков. Проверьте, что среди них нет договоров, гарантий и справок, которые ещё нужны.")
+        }
         let shared = selectedItems.filter(\.shared).count
         if shared > 0 { w.append("Из общей медиатеки: \(shared). Они пропадут у всех участников.") }
         if !PhotoScanner.sharedKnown {
