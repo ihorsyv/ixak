@@ -19,7 +19,7 @@ struct ItemGroup: Identifiable {
 }
 
 enum Category: String, CaseIterable, Identifiable {
-    case duplicates, similar, screenshots, largeVideos
+    case duplicates, similar, screenshots, screenRecordings, largeVideos
     var id: String { rawValue }
 
     var title: String {
@@ -27,6 +27,7 @@ enum Category: String, CaseIterable, Identifiable {
         case .duplicates: "Дубликаты"
         case .similar: "Похожие серии"
         case .screenshots: "Скриншоты"
+        case .screenRecordings: "Записи экрана"
         case .largeVideos: "Большие видео"
         }
     }
@@ -35,6 +36,7 @@ enum Category: String, CaseIterable, Identifiable {
         case .duplicates: "doc.on.doc"
         case .similar: "square.on.square"
         case .screenshots: "iphone"
+        case .screenRecordings: "record.circle"
         case .largeVideos: "video"
         }
     }
@@ -50,16 +52,30 @@ struct ScanResult {
     var duplicates: [ItemGroup] = []   // практически одинаковые кадры, в любое время
     var similar: [ItemGroup] = []      // серии: похожие кадры в пределах 5 минут
     var screenshots: [Item] = []
+    var screenRecordings: [Item] = []   // любого размера, в «Больших видео» не повторяются
     var largeVideos: [Item] = []
-    var unknownSizeVideos = 0   // iOS ещё не сообщила размер, проверить не смогли
+    var unknownSizeVideos = 0
+    var unknownSizeRecordings = 0   // в категории есть, но в сумму не вошли: размер ещё неизвестен   // iOS ещё не сообщила размер, проверить не смогли
     /// Можно ли делить размер на «на iPhone» и «в iCloud». Если iOS не сообщает, показываем только полный.
     var localKnown = false
+    /// iOS сообщила, что лежит на iPhone, хотя бы для части файлов. Тогда показываем верхнюю границу «до X»:
+    /// у файлов без ответа считаем полный размер (Item.freed).
+    var localPartlyKnown = false
+
+    /// Подпись размера для экрана: крупно сколько освободится на iPhone (если известно), мелко полный размер.
+    func sizeLabel(_ s: Saving) -> (main: String, detail: String?) {
+        if localKnown { return (formatBytes(s.local), "всего \(formatBytes(s.total))") }
+        // Если верхняя граница совпала с полным размером, второе число ничего не добавляет.
+        if localPartlyKnown && s.local < s.total { return ("до \(formatBytes(s.local))", "всего \(formatBytes(s.total))") }
+        return (formatBytes(s.total), nil)
+    }
 
     func groups(for c: Category) -> [ItemGroup] {
         switch c {
         case .duplicates: return duplicates
         case .similar: return similar
         case .screenshots: return screenshots.isEmpty ? [] : [ItemGroup(id: 0, items: screenshots)]
+        case .screenRecordings: return screenRecordings.isEmpty ? [] : [ItemGroup(id: 0, items: screenRecordings)]
         case .largeVideos: return largeVideos.isEmpty ? [] : [ItemGroup(id: 0, items: largeVideos)]
         }
     }
@@ -88,9 +104,15 @@ struct ScanResult {
         }
     }
 
+    var allIDs: Set<String> {
+        Set(screenshots.map(\.id) + screenRecordings.map(\.id) + largeVideos.map(\.id)
+            + duplicates.flatMap { $0.items.map(\.id) } + similar.flatMap { $0.items.map(\.id) })
+    }
+
     /// Убирает удалённые или заменённые файлы без повторного полного сканирования.
     mutating func remove(ids: Set<String>) {
         screenshots.removeAll { ids.contains($0.id) }
+        screenRecordings.removeAll { ids.contains($0.id) }
         largeVideos.removeAll { ids.contains($0.id) }
         duplicates = Self.removing(ids, from: duplicates)
         similar = Self.removing(ids, from: similar)

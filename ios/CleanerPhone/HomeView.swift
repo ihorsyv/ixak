@@ -40,11 +40,12 @@ extension Tool {
                 switch lib.state {
                 case .done:
                     let t = lib.result.totalSaving()
-                    return lib.result.localKnown
+                    // «до» здесь всегда: кандидаты, а не решение. Частично известное «на iPhone» тоже верхняя граница.
+                    return lib.result.localKnown || (lib.result.localPartlyKnown && t.local < t.total)
                         ? "Кандидаты на удаление: до \(formatBytes(t.local)) на iPhone"
                         : "Кандидаты на удаление: до \(formatBytes(t.total))"
                 case .scanning(let p): return "Сканирование \(Int(p * 100))%"
-                default: return "Дубликаты, похожие серии, скриншоты, большие видео"
+                default: return "Дубликаты, похожие серии, скриншоты, записи экрана, большие видео"
                 }
             },
             screen: { AnyView(MediaCleanerView()) }

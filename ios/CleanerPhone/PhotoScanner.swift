@@ -93,7 +93,12 @@ enum PhotoScanner {
             autoreleasepool {
                 let asset = videos.object(at: i)
                 let item = makeItem(asset)
-                if !item.sizeKnown { result.unknownSizeVideos += 1 }
+                // Записи экрана своей категорией, даже маленькие и с ещё неизвестным размером.
+                if asset.mediaSubtypes.contains(.videoScreenRecording) {
+                    result.screenRecordings.append(item)
+                    if !item.sizeKnown { result.unknownSizeRecordings += 1 }
+                }
+                else if !item.sizeKnown { result.unknownSizeVideos += 1 }
                 else if item.bytes >= largeVideoBytes { result.largeVideos.append(item) }
             }
             if i % 10 == 0 { progress(0.9 + 0.1 * Double(i) / Double(max(videos.count, 1))) }
@@ -102,12 +107,15 @@ enum PhotoScanner {
         // а копии здесь, и удалились бы все экземпляры.
         result.largeVideos.removeAll { inDuplicates.contains($0.id) }
         result.largeVideos.sort { $0.bytes > $1.bytes }
-        let all = result.screenshots + result.largeVideos + result.similar.flatMap(\.items)
+        result.screenRecordings.removeAll { inDuplicates.contains($0.id) }
+        result.screenRecordings.sort { $0.bytes > $1.bytes }
+        let all = result.screenshots + result.screenRecordings + result.largeVideos + result.similar.flatMap(\.items)
             + result.duplicates.flatMap(\.items)
         // Деление «на iPhone / в iCloud» показываем, только если оно известно для всех файлов с известным размером:
         // иначе у неизвестных в «на iPhone» попал бы их полный размер.
         let sized = all.filter(\.sizeKnown)
         result.localKnown = !sized.isEmpty && sized.allSatisfy(\.localKnown)
+        result.localPartlyKnown = sized.contains(where: \.localKnown)
         progress(1)
         return result
     }
