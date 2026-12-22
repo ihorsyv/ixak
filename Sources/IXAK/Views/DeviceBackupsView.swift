@@ -17,8 +17,8 @@ struct DeviceBackupsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             BilingualLabel(
-                en: "iPhone and iPad backups that Finder made on this Mac. Backups in iCloud are not shown here and are not touched.",
-                ru: "Резервные копии iPhone и iPad, которые Finder сделал на этом Mac. Копии в iCloud здесь не показываются и не затрагиваются."
+                en: "iPhone and iPad backups that Finder made on this Mac. Backups in iCloud are not shown here and are not touched. Do not delete a backup while Finder is backing up that device.",
+                ru: "Резервные копии iPhone и iPad, которые Finder сделал на этом Mac. Копии в iCloud здесь не показываются и не затрагиваются. Не удаляйте копию, пока Finder создаёт копию этого устройства."
             )
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -55,7 +55,9 @@ struct DeviceBackupsView: View {
             }
             .padding()
         }
-        .onSectionVisible { scan() }
+        // Not on every visit: a rescan walks every backup file and would
+        // drop the user's ticks. Rescan is on the button.
+        .onAppear { scan() }
         .alert(language == .en ? "Move backups to Trash?" : "Переместить копии в корзину?", isPresented: $showConfirm) {
             Button(language == .en ? "Cancel" : "Отмена", role: .cancel) {}
             Button(language == .en ? "Move" : "Переместить", role: .destructive) { moveSelected() }
@@ -101,6 +103,8 @@ struct DeviceBackupsView: View {
                     }
                 }
             }
+            // A scan in flight replaces the list; ticks made meanwhile would be lost.
+            .disabled(isScanning || isMoving)
         }
     }
 
@@ -198,13 +202,13 @@ struct DeviceBackupsView: View {
             let names = impact.latestGone.joined(separator: ", ")
             lines.append("")
             lines.append(en
-                ? "The latest backup of \(names) goes; only an older one stays on this Mac."
-                : "Уходит последняя копия: \(names). На этом Mac останется только более старая.")
+                ? "The newest backup of \(names) goes. The other backups of this device on this Mac are older or undated."
+                : "Уходит самая новая копия: \(names). Остальные копии этого устройства на этом Mac старше или без даты.")
         }
         lines.append("")
         lines.append(en
-            ? "The space is freed only after you empty the Trash."
-            : "Место освободится только после очистки Корзины.")
+            ? "Make sure Finder is not backing up these devices right now. The space is freed only after you empty the Trash."
+            : "Убедитесь, что Finder сейчас не копирует эти устройства. Место освободится только после очистки Корзины.")
         return lines.joined(separator: "\n")
     }
 

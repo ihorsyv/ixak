@@ -104,13 +104,14 @@ final class DeviceBackupScannerTests: XCTestCase {
         XCTAssertEqual(latest, ["new", "pad"])
     }
 
-    func testUndatedBackupsAreAllLatestWhenNoneIsDated() throws {
+    func testUndatedBackupIsLatestOnlyWhenAlone() throws {
         try makeBackup("undated", device: "phone", day: nil)
         try makeBackup("dated", device: "phone", day: 3)
+        try makeBackup("solo", device: "pad", day: nil)
         try makeBackup("w1", device: "watch", day: nil)
         try makeBackup("w2", device: "watch", day: nil)
         let latest = Set(try found().filter(\.isLatestOfDevice).map(\.url.lastPathComponent))
-        XCTAssertEqual(latest, ["dated", "w1", "w2"])
+        XCTAssertEqual(latest, ["dated", "solo"])
     }
 
     private func impact(deleting names: Set<String>) throws -> DeviceBackupScanner.DeletionImpact {

@@ -86,17 +86,18 @@ struct DeviceBackupScanner {
         )
     }
 
-    /// Marks the newest backup of each device. Undated backups cannot be
-    /// ordered, so when none of a device's backups has a date, all of them
-    /// are marked.
+    /// Marks the newest dated backup of each device, or a device's sole
+    /// backup. Undated backups cannot be ordered, so several undated backups
+    /// of one device get no mark; deleting all of them is still caught by
+    /// `deletionImpact` (no backup left).
     static func markLatest(_ backups: inout [DeviceBackup]) {
         let byDevice = Dictionary(grouping: backups.indices, by: { backups[$0].deviceID })
         for indices in byDevice.values {
             let dated = indices.filter { backups[$0].lastBackup != nil }
             if let newest = dated.max(by: { backups[$0].lastBackup! < backups[$1].lastBackup! }) {
                 backups[newest].isLatestOfDevice = true
-            } else {
-                indices.forEach { backups[$0].isLatestOfDevice = true }
+            } else if indices.count == 1 {
+                backups[indices[0]].isLatestOfDevice = true
             }
         }
     }
@@ -105,7 +106,8 @@ struct DeviceBackupScanner {
     struct DeletionImpact: Equatable {
         /// Devices that would have no backup left on this Mac.
         var noneLeft: [String] = []
-        /// Devices losing their latest backup but keeping an older one.
+        /// Devices losing their newest backup but keeping others, which are
+        /// older or undated (not checked for being complete).
         var latestGone: [String] = []
     }
 
