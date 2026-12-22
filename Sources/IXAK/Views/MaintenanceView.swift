@@ -95,7 +95,7 @@ struct MaintenanceView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    BilingualLabel(en: "The command failed. Nothing else was changed.", ru: "Команда не выполнилась. Больше ничего не изменено.")
+                    BilingualLabel(en: "The command ended with an error; some of its steps may already have run.", ru: "Команда завершилась с ошибкой, часть её шагов могла уже выполниться.")
                 }
                 details(output)
             }
