@@ -19,6 +19,7 @@ It is not on the App Store and needs Xcode to install. Details, limits and build
 
 ## What the Mac app does
 
+- **Summary** - the first screen: one row each for disk (free space, S.M.A.R.T.), battery, system protection (SIP, FileVault, Gatekeeper), iPhone backups and Time Machine; rows that need attention come first and open the section where you can act. No score, and only what can be read without an administrator password
 - **This Mac** - model and year, chip and CPU/GPU cores, memory and memory pressure, storage and S.M.A.R.T., displays, SIP/FileVault/Gatekeeper/firewall status, uptime; the serial number is hidden by default; a "Copy report" button
 - **Diagnostics** - CPU stress test (all cores), RAM test (write + verify), disk speed test
 - **Battery** - wear, charge cycles, temperature, read directly from IOKit system services

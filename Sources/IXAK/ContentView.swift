@@ -2,11 +2,13 @@ import SwiftUI
 
 /// The app's sections, in display order.
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case thisMac, diagnostics, battery, cleanup, storage, deviceBackups, uninstall, autostart, maintenance, about
+    case summary, thisMac, diagnostics, battery, cleanup, storage, deviceBackups, uninstall, autostart, maintenance, about
     var id: Self { self }
 
     func title(for language: AppLanguage) -> String {
         switch (self, language) {
+        case (.summary, .en): "Summary"
+        case (.summary, .ru): "Сводка"
         case (.thisMac, .en): "This Mac"
         case (.thisMac, .ru): "Этот Mac"
         case (.diagnostics, .en): "Diagnostics"
@@ -32,6 +34,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
     var systemImage: String {
         switch self {
+        case .summary: "checklist"
         case .thisMac: "laptopcomputer"
         case .diagnostics: "waveform.path.ecg"
         case .battery: "battery.100"
@@ -87,15 +90,15 @@ struct ContentView: View {
     @AppStorage("ixak.language") private var language: AppLanguage = .ru
     @StateObject private var diagnostics = DiagnosticsModel()
     /// Row highlighted in the sidebar (follows clicks and arrow keys at once).
-    @State private var highlighted: AppSection = .thisMac
+    @State private var highlighted: AppSection = .summary
     /// Section actually shown; follows `highlighted` after a short pause so
     /// arrowing through the list doesn't open and scan every section passed.
-    @State private var selection: AppSection = .thisMac
+    @State private var selection: AppSection = .summary
     /// Sections opened at least once; created lazily so startup doesn't run
     /// every section's scan, then kept alive.
-    @State private var opened: Set<AppSection> = [.thisMac]
+    @State private var opened: Set<AppSection> = [.summary]
 
-    /// Ten sections don't fit as top tabs once macOS 26 moves tabs into
+    /// Eleven sections don't fit as top tabs once macOS 26 moves tabs into
     /// the toolbar (Liquid Glass, any build made with the macOS 26 SDK) -
     /// they collapse into a ">>" overflow menu. A sidebar fits any number
     /// of sections on every supported macOS version.
@@ -158,6 +161,7 @@ struct ContentView: View {
     @ViewBuilder
     private func content(for section: AppSection) -> some View {
         switch section {
+        case .summary: SummaryView { highlighted = $0 }
         case .thisMac: ThisMacView()
         case .diagnostics: DiagnosticsView(model: diagnostics)
         case .battery: BatteryView()

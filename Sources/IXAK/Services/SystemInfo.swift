@@ -121,13 +121,7 @@ struct SystemInfo {
             volumeTotalBytes: rootValues?.volumeTotalCapacity.map(Int64.init),
             volumeFreeBytes: rootValues?.volumeAvailableCapacityForImportantUsage,
             displays: displays,
-            security: SecurityStatus(
-                sip: commandOutput("/usr/bin/csrutil", ["status"]).map { $0.contains("enabled") },
-                fileVault: commandOutput("/usr/bin/fdesetup", ["status"]).map { $0.contains("is On") },
-                gatekeeper: commandOutput("/usr/sbin/spctl", ["--status"]).map { $0.contains("assessments enabled") },
-                firewall: commandOutput("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"])
-                    .map { $0.contains("enabled") }
-            ),
+            security: loadSecurity(),
             computerName: Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
             userName: NSFullUserName().isEmpty ? NSUserName() : "\(NSFullUserName()) (\(NSUserName()))",
             kernelVersion: "Darwin " + (sysctlString("kern.osrelease") ?? "?"),
@@ -135,6 +129,18 @@ struct SystemInfo {
             bootDate: bootDate(),
             thermalState: ProcessInfo.processInfo.thermalState,
             lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
+        )
+    }
+
+    /// SIP, FileVault, Gatekeeper and firewall, from their own CLIs. A tool
+    /// that can't be run leaves its field nil ("unknown"), not false.
+    static func loadSecurity() -> SecurityStatus {
+        SecurityStatus(
+            sip: commandOutput("/usr/bin/csrutil", ["status"]).map { $0.contains("enabled") },
+            fileVault: commandOutput("/usr/bin/fdesetup", ["status"]).map { $0.contains("is On") },
+            gatekeeper: commandOutput("/usr/sbin/spctl", ["--status"]).map { $0.contains("assessments enabled") },
+            firewall: commandOutput("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"])
+                .map { $0.contains("enabled") }
         )
     }
 
