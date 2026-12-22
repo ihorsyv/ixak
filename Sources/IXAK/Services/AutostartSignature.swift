@@ -19,8 +19,8 @@ enum SignatureKind: Equatable {
     case unsigned
     /// A signature exists but does not match the file any more.
     case invalid
-    /// The program is a script or an interpreter running one; the script
-    /// itself is not checked, so nothing is claimed about what runs.
+    /// A script, or an Apple system tool started with arguments; what it
+    /// actually runs is not checked, so nothing is claimed about it.
     case script
     /// Signed, but the certificate does not chain to Apple.
     case foreignCertificate
@@ -37,14 +37,17 @@ enum AutostartSignature {
         return nil
     }
 
-    private static let interpreters: Set<String> = [
-        "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "osascript",
-        "perl", "ruby", "node", "php", "python", "python2", "python3", "swift",
-    ]
+    /// Seal of the program itself; bundled resources are not walked (slow, and
+    /// one edited localisation file would look like tampering).
+    private static let fastFlags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)
 
-    static func isInterpreter(_ path: String) -> Bool {
-        let name = (path as NSString).lastPathComponent
-        return interpreters.contains(name) || name.hasPrefix("python")
+    private static let systemToolDirs = ["/bin/", "/usr/bin/", "/sbin/", "/usr/sbin/"]
+
+    /// An Apple system tool started with arguments (`/bin/sh -c ...`,
+    /// `/usr/bin/open ...`, `/usr/bin/env ...`) runs whatever its arguments
+    /// say, so Apple's signature on the tool says nothing about what runs.
+    static func isSystemToolWithArguments(path: String, argumentCount: Int) -> Bool {
+        argumentCount > 1 && systemToolDirs.contains { path.hasPrefix($0) }
     }
 
     static func check(plistAt url: URL) -> SignatureKind {
@@ -55,8 +58,12 @@ enum AutostartSignature {
             // A bundle-relative program is not resolved here: claim nothing.
             return plist["BundleProgram"] != nil ? .unknown : .noProgram
         }
-        if isInterpreter(path) { return .script }
-        return check(executableAt: path)
+        let kind = check(executableAt: path)
+        let argumentCount = (plist["ProgramArguments"] as? [Any])?.count ?? 0
+        if kind == .apple, isSystemToolWithArguments(path: path, argumentCount: argumentCount) {
+            return .script
+        }
+        return kind
     }
 
     static func check(executableAt path: String) -> SignatureKind {
@@ -68,7 +75,7 @@ enum AutostartSignature {
         guard SecStaticCodeCreateWithPath(url, [], &staticCode) == errSecSuccess,
               let code = staticCode else { return .unknown }
 
-        let validity = SecStaticCodeCheckValidity(code, [], nil)
+        let validity = SecStaticCodeCheckValidity(code, fastFlags, nil)
         if validity == errSecCSUnsigned { return startsWithShebang(path) ? .script : .unsigned }
         if validity != errSecSuccess {
             // Expired certificates and similar are not tampering; only a
@@ -124,6 +131,6 @@ enum AutostartSignature {
         var req: SecRequirement?
         guard SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess,
               let req else { return false }
-        return SecStaticCodeCheckValidity(code, [], req) == errSecSuccess
+        return SecStaticCodeCheckValidity(code, fastFlags, req) == errSecSuccess
     }
 }

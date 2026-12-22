@@ -91,18 +91,23 @@ struct AutostartView: View {
         Task {
             let result = await Task.detached { AutostartScanner.scan() }.value
             // Only the newest scan may touch the list; older ones are dropped.
-            guard generation == scanGeneration else { return }
-            items = result
-            isScanning = false
+            await MainActor.run {
+                guard generation == scanGeneration else { return }
+                items = result
+                isScanning = false
+            }
+            guard await MainActor.run(body: { generation == scanGeneration }) else { return }
 
             let urls = result.map(\.url)
             let signatures = await Task.detached {
                 Dictionary(urls.map { ($0, AutostartSignature.check(plistAt: $0)) },
                            uniquingKeysWith: { first, _ in first })
             }.value
-            guard generation == scanGeneration else { return }
-            for index in items.indices {
-                items[index].signature = signatures[items[index].url]
+            await MainActor.run {
+                guard generation == scanGeneration else { return }
+                for index in items.indices {
+                    items[index].signature = signatures[items[index].url]
+                }
             }
         }
     }
@@ -160,7 +165,7 @@ struct SignatureBadge {
             text = BilingualText(en: "The plist names no program", ru: "В plist не указана программа")
             needsAttention = false
         case .script:
-            text = BilingualText(en: "Runs a script; the script is not checked", ru: "Запускает скрипт, сам скрипт не проверяется")
+            text = BilingualText(en: "Runs a script or system tool; what it runs is not checked", ru: "Запускает скрипт или системную утилиту, что именно она запускает, не проверяется")
             needsAttention = false
         case .foreignCertificate:
             text = BilingualText(en: "Signed with a certificate not issued by Apple", ru: "Подпись сертификатом не от Apple")
