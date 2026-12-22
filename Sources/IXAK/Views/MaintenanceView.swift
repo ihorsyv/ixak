@@ -6,6 +6,7 @@ struct MaintenanceView: View {
 
     enum Outcome {
         case success(at: Date, output: String)
+        case warning(BilingualText, output: String)
         case cancelled
         case failure(output: String)
     }
@@ -77,6 +78,14 @@ struct MaintenanceView: View {
                 }
                 details(output)
             }
+        case .warning(let message, let output):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    BilingualLabel(message)
+                }
+                details(output)
+            }
         case .cancelled:
             HStack(spacing: 6) {
                 Image(systemName: "xmark.circle").foregroundStyle(.secondary)
@@ -122,7 +131,11 @@ struct MaintenanceView: View {
             let outcome: Outcome
             do {
                 let output = try await Task.detached { try action.run() }.value
-                outcome = .success(at: Date(), output: output)
+                if let warning = action.warning?(output) {
+                    outcome = .warning(warning, output: output)
+                } else {
+                    outcome = .success(at: Date(), output: output)
+                }
             } catch MaintenanceError.cancelled {
                 outcome = .cancelled
             } catch MaintenanceError.failed(let output) {

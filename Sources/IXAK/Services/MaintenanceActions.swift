@@ -11,6 +11,10 @@ struct MaintenanceAction: Identifiable {
     let needsAdmin: Bool
     /// Returns the command's raw output (possibly empty), shown only under "Details".
     let run: () throws -> String
+    /// Some commands exit 0 without doing the job (mdutil on a volume with
+    /// indexing off). Given the output, returns a warning to show instead
+    /// of the success text, or nil when the command did what it says.
+    var warning: ((String) -> BilingualText?)? = nil
 }
 
 enum MaintenanceError: LocalizedError {
@@ -47,7 +51,16 @@ enum MaintenanceActions {
                 ru: "Spotlight переиндексирует диск в фоне. Это может занять до пары часов, пока не закончит, поиск будет неполным."
             ),
             needsAdmin: true,
-            run: { try runPrivileged("mdutil -E /") }
+            run: { try runPrivileged("mdutil -E /") },
+            // mdutil exits 0 and prints "Indexing disabled." when indexing is
+            // off for the volume: no re-index happens then.
+            warning: { output in
+                guard output.localizedCaseInsensitiveContains("disabled") else { return nil }
+                return BilingualText(
+                    en: "Spotlight indexing is turned off for this disk, so nothing is re-indexed and search will not improve. Turn indexing back on first.",
+                    ru: "Индексация Spotlight для этого диска выключена, поэтому ничего не переиндексируется и поиск не исправится. Сначала включите индексацию."
+                )
+            }
         ),
         MaintenanceAction(
             id: "dns",
