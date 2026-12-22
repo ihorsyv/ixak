@@ -24,6 +24,7 @@ It is not on the App Store and needs Xcode to install. Details, limits and build
 - **Battery** - wear, charge cycles, temperature, read directly from IOKit system services
 - **Cleanup** - scans app caches, logs, DerivedData, iOS DeviceSupport; deletes only to the Trash, with confirmation
 - **Storage** - finds files and bundles over 200 MB in your home folder; `.app`/`.framework` and similar are shown as one item without digging inside; Photos/Music/TV/iMovie libraries are visible but cannot be selected for deletion
+- **iPhone Backups** - lists iPhone/iPad backups that Finder made on this Mac (device, model, iOS version, date, size, encrypted or not) and marks the latest backup of each device; selected backups go to the Trash after a confirmation that names them. Nothing is selected automatically; iCloud backups are not touched. Needs Full Disk Access, since macOS protects the backup folder
 - **Uninstall** - removes an app completely together with its leftovers in `~/Library`, plus a separate search for orphaned files (leftovers of apps already removed)
 - **Autostart** - list of LaunchAgents/LaunchDaemons, with the option to disable and remove user entries
 - **Maintenance** - one-off maintenance commands: Spotlight reindex and DNS flush; each says when it helps and what happens after it
@@ -35,7 +36,8 @@ Works fully offline: the network is used only when you press "Check for Updates"
 
 To delete orphaned files inside other apps' sandbox containers (`~/Library/Containers/...`), IXAK needs Full Disk Access:
 System Settings → Privacy & Security → Full Disk Access. Without it those files simply will not be deleted.
-Cleanup/Storage/Autostart only touch items the process can already access; this limit applies only to Uninstall → Orphaned files.
+The iPhone Backups section needs the same access to read `~/Library/Application Support/MobileSync/Backup`; without it the section says so and offers to open the settings.
+Cleanup/Storage/Autostart only touch items the process can already access.
 
 ## Updates
 
@@ -56,6 +58,7 @@ downloaded file is genuine. Local builds with uncommitted changes (`-dirty`) do 
 - The network is used only by the "Check for Updates" button: two GitHub API requests (latest release and commit comparison). "Open Release Page" opens the page in the browser. No other data is sent.
 - No telemetry, analytics, accounts or ads.
 - The only thing stored locally is the selected interface language (`@AppStorage`).
+- For iPhone backups the app reads only Info.plist (device name, model, iOS version, date) and Manifest.plist (encrypted or not). Serial number, IMEI and phone number in the same file are ignored (not shown or stored), and backup contents are never opened.
 - To find orphaned files, the app reads only what the process can access. Full Disk Access is granted by you manually and can be revoked in macOS settings.
 - Files are deleted to the Trash with confirmation. The app never deletes anything permanently.
 
