@@ -110,7 +110,9 @@ enum PhotoScanner {
         result.largeVideos.removeAll { inDuplicates.contains($0.id) }
         result.largeVideos.sort { $0.bytes > $1.bytes }
         result.screenRecordings.removeAll { inDuplicates.contains($0.id) }
-        result.documents.removeAll { inDuplicates.contains($0.id) }
+        // Кадры серий тоже не повторяем: в «Похожих» первый кадр оставляют, а здесь его могли бы удалить следом.
+        let inSimilar = Set(result.similar.flatMap { $0.items.map(\.id) })
+        result.documents.removeAll { inDuplicates.contains($0.id) || inSimilar.contains($0.id) }
         result.screenRecordings.sort { $0.bytes > $1.bytes }
         let all = result.screenshots + result.documents + result.screenRecordings + result.largeVideos + result.similar.flatMap(\.items)
             + result.duplicates.flatMap(\.items)
@@ -305,9 +307,12 @@ enum PhotoScanner {
     /// Отпечаток для похожих и признак документа за один проход по картинке.
     /// Документ засчитываем только при высокой точности (порог, который советует Apple), лучше пропустить, чем ошибиться.
     static func analyze(_ cg: CGImage) -> (VNFeaturePrintObservation?, Bool) {
+        // Отдельными вызовами: сбой классификатора не должен ломать поиск похожих.
+        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         let printReq = VNGenerateImageFeaturePrintRequest()
+        try? handler.perform([printReq])
         let classReq = VNClassifyImageRequest()
-        try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([printReq, classReq])
+        try? handler.perform([classReq])
         let isDocument = (classReq.results ?? []).contains {
             documentLabels.contains($0.identifier) && $0.hasMinimumRecall(0.01, forPrecision: 0.9)
         }

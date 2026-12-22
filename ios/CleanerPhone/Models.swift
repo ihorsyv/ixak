@@ -86,8 +86,10 @@ struct ScanResult {
 
     /// Кандидаты на удаление, верхняя граница.
     private func candidates(for c: Category) -> [Item] {
+        // Документы находит классификатор, среди них бывают нужные бумаги: в «можно освободить» их не считаем.
+        if c == .documents { return [] }
         // Группы: как кнопка «Отметить все, кроме первого» (только личные файлы).
-        groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst().filter { !$0.shared }) : g.items }
+        return groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst().filter { !$0.shared }) : g.items }
     }
     func saving(for c: Category) -> Saving {
         candidates(for: c).reduce(into: Saving()) { $0.total += $1.bytes; $0.local += $1.freed }

@@ -68,6 +68,7 @@ struct MediaCleanerView: View {
         switch c {
         case .duplicates: return "\(n) личных копий"
         case .similar: return "\(n) личных кадров"
+        case .documents: return "\(lib.result.documents.count) найдено, проверьте каждый"
         default: return "\(n) шт."
         }
     }
@@ -88,11 +89,12 @@ struct MediaCleanerView: View {
                 }
             }
             Spacer()
-            VStack(alignment: .trailing) {
+            // У документов размера справа нет: это не кандидаты на удаление, а список для просмотра.
+            if c != .documents { VStack(alignment: .trailing) {
                 let label = lib.result.sizeLabel(s)
                 Text(label.main)
                 if let d = label.detail { Text(d).font(.caption).foregroundStyle(.secondary) }
-            }
+            } }
         }
     }
 }
