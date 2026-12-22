@@ -4,6 +4,7 @@ struct AutostartView: View {
     @AppStorage("ixak.language") private var language: AppLanguage = .ru
     @State private var items: [AutostartItem] = []
     @State private var isScanning = false
+    @State private var scanGeneration = 0
     @State private var showConfirm = false
     @State private var lastResult: BilingualText?
 
@@ -29,7 +30,7 @@ struct AutostartView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
-                                if let badge = item.signature.flatMap(SignatureBadge.init) {
+                                if let badge = item.signature.map(SignatureBadge.init) {
                                     BilingualLabel(badge.text)
                                         .font(.caption)
                                         .foregroundStyle(badge.needsAttention ? Color.orange : Color.secondary)
@@ -85,20 +86,23 @@ struct AutostartView: View {
     private func scan(clearResult: Bool = true) {
         isScanning = true
         if clearResult { lastResult = nil }
+        scanGeneration += 1
+        let generation = scanGeneration
         Task {
             let result = await Task.detached { AutostartScanner.scan() }.value
-            await MainActor.run {
-                items = result
-            }
+            // Only the newest scan may touch the list; older ones are dropped.
+            guard generation == scanGeneration else { return }
+            items = result
+            isScanning = false
+
             let urls = result.map(\.url)
             let signatures = await Task.detached {
-                Dictionary(uniqueKeysWithValues: urls.map { ($0, AutostartSignature.check(plistAt: $0)) })
+                Dictionary(urls.map { ($0, AutostartSignature.check(plistAt: $0)) },
+                           uniquingKeysWith: { first, _ in first })
             }.value
-            await MainActor.run {
-                for index in items.indices {
-                    items[index].signature = signatures[items[index].url]
-                }
-                isScanning = false
+            guard generation == scanGeneration else { return }
+            for index in items.indices {
+                items[index].signature = signatures[items[index].url]
             }
         }
     }
@@ -128,7 +132,7 @@ struct SignatureBadge {
     let text: BilingualText
     let needsAttention: Bool
 
-    init?(_ kind: SignatureKind) {
+    init(_ kind: SignatureKind) {
         switch kind {
         case .apple:
             text = BilingualText(en: "Signed by Apple", ru: "Подпись Apple")
@@ -162,7 +166,8 @@ struct SignatureBadge {
             text = BilingualText(en: "Signed with a certificate not issued by Apple", ru: "Подпись сертификатом не от Apple")
             needsAttention = true
         case .unknown:
-            return nil
+            text = BilingualText(en: "Could not check the signature", ru: "Проверить подпись не удалось")
+            needsAttention = false
         }
     }
 }

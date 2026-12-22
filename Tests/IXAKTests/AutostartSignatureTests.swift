@@ -44,6 +44,8 @@ final class AutostartSignatureTests: XCTestCase {
     func testInterpretersAreRecognised() {
         XCTAssertTrue(AutostartSignature.isInterpreter("/bin/bash"))
         XCTAssertTrue(AutostartSignature.isInterpreter("/usr/bin/python3.12"))
+        XCTAssertFalse(AutostartSignature.isInterpreter("/usr/bin/open"))
+        XCTAssertFalse(AutostartSignature.isInterpreter("/usr/bin/env"))
         XCTAssertFalse(AutostartSignature.isInterpreter("/Library/PrivilegedHelperTools/us.zoom.ZoomDaemon"))
     }
 

@@ -38,8 +38,8 @@ enum AutostartSignature {
     }
 
     private static let interpreters: Set<String> = [
-        "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env", "osascript",
-        "perl", "ruby", "node", "php", "open", "python", "python2", "python3", "swift",
+        "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "osascript",
+        "perl", "ruby", "node", "php", "python", "python2", "python3", "swift",
     ]
 
     static func isInterpreter(_ path: String) -> Bool {
