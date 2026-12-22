@@ -50,6 +50,13 @@ extension Tool {
             },
             screen: { AnyView(MediaCleanerView()) }
         ),
+        Tool(
+            id: "months",
+            title: "Разбор по месяцам",
+            icon: "rectangle.stack",
+            summary: { _ in "Снимки месяца по одному: влево удалить, вправо оставить" },
+            screen: { AnyView(MonthListView()) }
+        ),
     ]
 }
 
