@@ -185,7 +185,8 @@ struct MonthReviewView: View {
                 Button("Итог (\(markedHere.count))") { showSummary = true }
             }
         }
-        .sheet(isPresented: $showSummary) {
+        // После итога файлы могли удалить: перечитываем месяц, иначе счётчик и «Назад» видят удалённое.
+        .sheet(isPresented: $showSummary, onDismiss: { Task { await loadAssets() } }) {
             MonthSummaryView(month: month, assets: assets ?? [:], marked: $marked)
         }
         .fullScreenCover(item: $viewing) { a in
@@ -201,9 +202,16 @@ struct MonthReviewView: View {
         .task {
             reviewed = MonthMarks.reviewed(month.id)
             marked = MonthMarks.marked(month.id)
-            let ids = Set(month.ids)
-            assets = await Task.detached(priority: .userInitiated) { Library.fetch(ids) }.value
+            await loadAssets()
         }
+    }
+
+    /// Файлы месяца, которые ещё есть в медиатеке. Пропавшие убираем из истории «Назад».
+    private func loadAssets() async {
+        let ids = Set(month.ids)
+        let found = await Task.detached(priority: .userInitiated) { Library.fetch(ids) }.value
+        assets = found
+        history.removeAll { found[$0] == nil }
     }
 
     @ViewBuilder private var stamp: some View {
