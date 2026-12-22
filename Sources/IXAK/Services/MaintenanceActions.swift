@@ -84,18 +84,15 @@ enum MaintenanceActions {
                 ru: "Текст отображается не тем шрифтом, буквы искажены или установленные шрифты пропали из меню."
             ),
             afterRun: BilingualText(
-                en: "The font cache is cleared. Quit and reopen the apps that had font problems; if that does not help, restart the Mac.",
-                ru: "Кэш шрифтов очищен. Закройте и снова откройте программы, где были проблемы со шрифтами. Если не помогло, перезагрузите Mac."
+                en: "Your user font cache is removed. Quit and reopen the apps that had font problems; if that does not help, restart the Mac.",
+                ru: "Пользовательский кэш шрифтов удалён. Закройте и снова откройте программы, где были проблемы со шрифтами. Если не помогло, перезагрузите Mac."
             ),
             needsAdmin: false,
-            run: {
-                let outputs = try [
-                    run("/usr/bin/atsutil", ["databases", "-removeUser"]),
-                    run("/usr/bin/atsutil", ["server", "-shutdown"]),
-                    run("/usr/bin/atsutil", ["server", "-ping"]),
-                ]
-                return outputs.joined(separator: "\n")
-            }
+            // Only the user database is removed. The `atsutil server` verbs
+            // that used to restart the font service are gone since macOS 14
+            // (they print "not supported" and exit 0), so the app restart
+            // in afterRun is what makes the change take effect.
+            run: { try run("/usr/bin/atsutil", ["databases", "-removeUser"]) }
         ),
     ]
 

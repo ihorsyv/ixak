@@ -10,6 +10,9 @@
 - AboutView still uses `fixedSize(horizontal: false, vertical: true)`, which blanked the
   Uninstall section. It sits inside a Form there; not reproduced.
 
+## Maintenance
+- `runPrivileged` escapes only `"` before putting the command into an AppleScript string, not `\`. Safe today (constant commands without backslashes), but a future command with `\` would change before it runs as root. Escape `\` first, then `"` (review 2026-12-22).
+
 ## Uninstall (rare cases)
 - Removing only the preferences file of an orphan hides its other folders from the next scan.
 - Two different apps with the same name can share one ~/Library folder.
