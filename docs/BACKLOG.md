@@ -31,6 +31,13 @@
 - The "Apple tool with arguments" rule covers /bin, /usr/bin, /sbin, /usr/sbin only; add /usr/libexec if a real entry shows up.
 - Signature checks are not cancelled when a newer scan starts, and a rescan clears the badges until they are recomputed; carry them over by URL and check `Task.isCancelled`.
 
+## Permissions
+- Apple helper clients (`com.apple.*`) that have a TCC row but no registered `.app` show "App not found on this Mac". Harmless wording, but it could read as a stale grant; treat them separately if a real entry shows up (review 2026-12-22).
+- When the same app and service have rows with equal `last_modified` in both databases, the first read wins (user database). Prefer the non-allowed row on a tie (review 2026-12-22).
+- The "Changed" label is chosen with a language ternary instead of `BilingualLabel`; switch it if the language mechanism changes (review 2026-12-22).
+- Only full access (`auth_value` 2) is listed; limited access and denials are not shown. Not verified per service on other macOS versions.
+- If one of the two databases fails, the whole list is withheld on purpose: screen recording lives only in the system database, so a partial list would claim "nobody has it".
+
 ## Uninstall (rare cases)
 - Removing only the preferences file of an orphan hides its other folders from the next scan.
 - Two different apps with the same name can share one ~/Library folder.
