@@ -108,6 +108,7 @@ enum PhotoScanner {
         // иначе у неизвестных в «на iPhone» попал бы их полный размер.
         let sized = all.filter(\.sizeKnown)
         result.localKnown = !sized.isEmpty && sized.allSatisfy(\.localKnown)
+        result.localPartlyKnown = sized.contains(where: \.localKnown)
         progress(1)
         return result
     }

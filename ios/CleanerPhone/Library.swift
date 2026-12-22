@@ -9,6 +9,12 @@ final class Library {
     var state: State = .idle
     var result = ScanResult()
     var limited = false   // доступ только к выбранным фото: просканирована часть медиатеки
+    /// Объекты Photos для найденных файлов, полученные одним запросом после скана:
+    /// миниатюры не ищут каждая свой файл на главном потоке.
+    @ObservationIgnored private(set) var assets: [String: PHAsset] = [:]
+    @ObservationIgnored private var watcher: LibraryWatcher?
+    @ObservationIgnored private var syncing = false
+    @ObservationIgnored private var syncAgain = false
 
     func scan() async {
         if case .scanning = state { return }   // повторное нажатие не запускает второй скан
@@ -19,11 +25,43 @@ final class Library {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard status == .authorized || status == .limited else { state = .denied; return }
         limited = status == .limited
-        let r = await Task.detached(priority: .userInitiated) {
-            PhotoScanner.scan { p in Task { @MainActor in self.updateProgress(p) } }
+        let (r, found) = await Task.detached(priority: .userInitiated) {
+            let r = PhotoScanner.scan { p in Task { @MainActor in self.updateProgress(p) } }
+            return (r, Self.fetch(r.allIDs))
         }.value
+        assets = found
         result = r
         state = .done
+        // Пока шёл скан, в «Фото» могли что-то удалить: сверяемся сразу и дальше следим за изменениями.
+        if watcher == nil { watcher = LibraryWatcher { [weak self] in Task { @MainActor in await self?.syncRemoved() } } }
+        await syncRemoved()
+    }
+
+    /// Убирает из результатов файлы, которых больше нет в «Фото» (удалены там или скрыты из доступа).
+    /// Изменения приходят пачками: пока идёт одна сверка, следующая только запоминается.
+    func syncRemoved() async {
+        guard case .done = state else { return }
+        if syncing { syncAgain = true; return }
+        syncing = true
+        defer { syncing = false }
+        repeat {
+            syncAgain = false
+            let ids = result.allIDs
+            let missing = await Task.detached(priority: .utility) { Self.missing(from: ids) }.value
+            if !missing.isEmpty { result.remove(ids: missing) }
+        } while syncAgain
+    }
+
+    nonisolated static func missing(from ids: Set<String>) -> Set<String> {
+        ids.subtracting(fetch(ids).keys)
+    }
+
+    nonisolated static func fetch(_ ids: Set<String>) -> [String: PHAsset] {
+        guard !ids.isEmpty else { return [:] }
+        var found: [String: PHAsset] = [:]
+        PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
+            .enumerateObjects { a, _, _ in found[a.localIdentifier] = a }
+        return found
     }
 
     private func updateProgress(_ p: Double) {
@@ -62,4 +100,17 @@ final class Library {
               let total = v.volumeTotalCapacity else { return nil }
         return (free, Int64(total))
     }
+}
+
+/// Подписка на изменения медиатеки. iOS присылает их и после возврата в приложение,
+/// если удаляли в «Фото», пока iXAK был в фоне.
+final class LibraryWatcher: NSObject, PHPhotoLibraryChangeObserver {
+    private let onChange: @Sendable () -> Void
+    init(onChange: @escaping @Sendable () -> Void) {
+        self.onChange = onChange
+        super.init()
+        PHPhotoLibrary.shared().register(self)
+    }
+    deinit { PHPhotoLibrary.shared().unregisterChangeObserver(self) }
+    func photoLibraryDidChange(_ changeInstance: PHChange) { onChange() }
 }

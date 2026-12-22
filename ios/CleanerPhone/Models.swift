@@ -54,6 +54,17 @@ struct ScanResult {
     var unknownSizeVideos = 0   // iOS ещё не сообщила размер, проверить не смогли
     /// Можно ли делить размер на «на iPhone» и «в iCloud». Если iOS не сообщает, показываем только полный.
     var localKnown = false
+    /// iOS сообщила, что лежит на iPhone, хотя бы для части файлов. Тогда показываем верхнюю границу «до X»:
+    /// у файлов без ответа считаем полный размер (Item.freed).
+    var localPartlyKnown = false
+
+    /// Подпись размера для экрана: крупно сколько освободится на iPhone (если известно), мелко полный размер.
+    func sizeLabel(_ s: Saving) -> (main: String, detail: String?) {
+        if localKnown { return (formatBytes(s.local), "всего \(formatBytes(s.total))") }
+        // Если верхняя граница совпала с полным размером, второе число ничего не добавляет.
+        if localPartlyKnown && s.local < s.total { return ("до \(formatBytes(s.local))", "всего \(formatBytes(s.total))") }
+        return (formatBytes(s.total), nil)
+    }
 
     func groups(for c: Category) -> [ItemGroup] {
         switch c {
@@ -86,6 +97,11 @@ struct ScanResult {
             guard seen.insert(item.id).inserted else { return }
             s.total += item.bytes; s.local += item.freed
         }
+    }
+
+    var allIDs: Set<String> {
+        Set(screenshots.map(\.id) + largeVideos.map(\.id)
+            + duplicates.flatMap { $0.items.map(\.id) } + similar.flatMap { $0.items.map(\.id) })
     }
 
     /// Убирает удалённые или заменённые файлы без повторного полного сканирования.

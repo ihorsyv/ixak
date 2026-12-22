@@ -99,7 +99,8 @@ struct AssetPage: View {
             if let item { player = AVPlayer(playerItem: item) } else { failed = true }
         } else {
             image = await loadImage(asset, side: 2048, highQuality: true)
-            if image == nil { failed = true }
+            // Отмена (пролистали дальше) не ошибка: при возврате загрузка начнётся заново.
+            if image == nil && !Task.isCancelled { failed = true }
         }
     }
 }

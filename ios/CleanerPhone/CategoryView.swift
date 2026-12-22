@@ -46,7 +46,7 @@ struct CategoryView: View {
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                         ForEach(g.items) { item in
-                            Thumb(item: item, selected: selected.contains(item.id),
+                            Thumb(item: item, asset: lib.assets[item.id], selected: selected.contains(item.id),
                                   onToggle: { toggle(item.id) })
                                 .onTapGesture {
                                     viewer = ViewerTarget(id: item.id, items: g.items,
@@ -151,6 +151,7 @@ struct CategoryView: View {
 
 struct Thumb: View {
     let item: Item
+    let asset: PHAsset?
     let selected: Bool
     let onToggle: () -> Void
     @State private var image: UIImage?
@@ -181,35 +182,82 @@ struct Thumb: View {
                 .font(.caption2).padding(2).background(.black.opacity(0.6)).foregroundStyle(.white).padding(2)
             }
             .task {
+                // Запрос отменяется, когда ячейка уходит с экрана (.task отменяется вместе с ней).
                 guard image == nil,
-                      let asset = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject else { return }
-                image = await loadImage(asset, side: 300, highQuality: false)
+                      let asset = asset ?? PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject else { return }
+                let img = await loadImage(asset, side: 300, highQuality: false)
+                if !Task.isCancelled { image = img }
             }
     }
 }
 
 /// Загрузка картинки ровно с одним ответом, даже если Photos шлёт черновик и финал.
+/// Отмена задачи отменяет и запрос к Photos: при быстрой прокрутке не копятся лишние загрузки.
 func loadImage(_ asset: PHAsset, side: CGFloat, highQuality: Bool) async -> UIImage? {
-    await withCheckedContinuation { cont in
+    let request = ImageRequest()
+    return await withTaskCancellationHandler {
+        await withCheckedContinuation { cont in
+            request.start(cont, asset: asset, side: side, highQuality: highQuality)
+        }
+    } onCancel: {
+        request.cancel()
+    }
+}
+
+/// Один запрос картинки: id запроса и признак «ответ уже отдан» под общим замком,
+/// потому что ответы Photos и отмена приходят с разных потоков.
+private final class ImageRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var id: PHImageRequestID?
+    private var cancelled = false
+    private var resumed = false
+    private var draft: UIImage?   // черновик: без сети для файлов только в iCloud финал придёт пустым
+    private var cont: CheckedContinuation<UIImage?, Never>?
+
+    func start(_ cont: CheckedContinuation<UIImage?, Never>, asset: PHAsset, side: CGFloat, highQuality: Bool) {
+        lock.lock()
+        if cancelled { lock.unlock(); cont.resume(returning: nil); return }
+        self.cont = cont
+        lock.unlock()
         let o = PHImageRequestOptions()
         o.deliveryMode = highQuality ? .highQualityFormat : .opportunistic
         // Миниатюры iOS всегда держит на телефоне, в iCloud идём только за крупной картинкой.
         o.isNetworkAccessAllowed = highQuality
-        // Ответы Photos могут приходить с разных потоков: состояние под замком.
-        let lock = NSLock()
-        var resumed = false
-        var draft: UIImage?   // черновик: без сети для файлов только в iCloud финал придёт пустым
-        PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side),
-                                               contentMode: .aspectFill, options: o) { img, info in
-            lock.lock(); defer { lock.unlock() }
-            guard !resumed else { return }
+        // Ответ может прийти синхронно, прямо внутри requestImage: замок здесь не держим.
+        let rid = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side),
+                                                        contentMode: .aspectFill, options: o) { [self] img, info in
             let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
             let failed = info?[PHImageErrorKey] != nil || (info?[PHImageCancelledKey] as? Bool) == true
             // «Файл в iCloud» без сети тоже окончательный ответ, лучше уже не будет.
             let inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) == true
-            if degraded && !failed && !inCloud { draft = img ?? draft; return }
-            resumed = true
-            cont.resume(returning: img ?? draft)
+            lock.lock()
+            if degraded && !failed && !inCloud { draft = img ?? draft; lock.unlock(); return }
+            finish(img ?? draft)
         }
+        lock.lock()
+        if resumed { lock.unlock(); return }
+        id = rid
+        let cancelNow = cancelled
+        lock.unlock()
+        // Отмена пришла, пока запрос создавался: отменяем его сейчас.
+        if cancelNow { PHImageManager.default().cancelImageRequest(rid) }
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let rid = id
+        // Не ждём ответа Photos на отмену: задача завершается сразу, поздний ответ будет пропущен.
+        finish(nil)
+        if let rid { PHImageManager.default().cancelImageRequest(rid) }
+    }
+
+    /// Вызывать под замком; снимает его.
+    private func finish(_ img: UIImage?) {
+        guard !resumed, let c = cont else { lock.unlock(); return }
+        resumed = true
+        cont = nil
+        lock.unlock()
+        c.resume(returning: img)
     }
 }
