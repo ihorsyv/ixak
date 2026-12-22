@@ -63,7 +63,7 @@ struct SummaryView: View {
             if items.isEmpty {
                 // Before the first result, or when nothing could be read:
                 // never "no problems", that would be a claim without a check.
-                if isLoading {
+                if isLoading || checkedAt == nil {
                     BilingualLabel(en: "Checking...", ru: "Проверяю...").font(.title2.bold())
                 } else {
                     BilingualLabel(en: "Nothing could be checked", ru: "Ничего не удалось проверить").font(.title2.bold())

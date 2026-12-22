@@ -9,8 +9,8 @@ struct PermissionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             BilingualLabel(
-                en: "Apps that are currently allowed to use the camera, the microphone or screen recording. \"Changed\" is when the permission was last changed in System Settings, not when the app last used it. To take a permission away, use the button next to its heading.",
-                ru: "Приложения, которым сейчас разрешены камера, микрофон или запись экрана. «Изменено» - когда разрешение меняли в Системных настройках, а не когда приложение им пользовалось. Чтобы отозвать разрешение, нажмите кнопку у заголовка."
+                en: "Apps that currently have full access to the camera, the microphone or screen recording. \"Changed\" is when the permission was last changed in System Settings, not when the app last used it. To take a permission away, use the button next to its heading.",
+                ru: "Приложения, у которых сейчас полный доступ к камере, микрофону или записи экрана. Ограниченный доступ и отказы не показаны. «Изменено» - когда разрешение меняли в Системных настройках, а не когда приложение им пользовалось. Чтобы отозвать разрешение, нажмите кнопку у заголовка."
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -65,7 +65,7 @@ struct PermissionsView: View {
                     let rows = entries.filter { $0.grant.service == service }
                     Section {
                         if rows.isEmpty {
-                            BilingualLabel(en: "No app is allowed", ru: "Нет приложений с разрешением")
+                            BilingualLabel(en: "No app with full access", ru: "Нет приложений с полным доступом")
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(rows) { entry in row(entry) }

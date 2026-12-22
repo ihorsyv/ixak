@@ -176,4 +176,14 @@ final class SummaryChecksTests: XCTestCase {
         let small = SummaryChecks.disk(free: 40 * gb, total: 500 * gb, smart: nil)
         XCTAssertEqual(small?.reasons, [.lowDiskSpace])
     }
+
+    func testDiskThresholdBoundaries() {
+        // Exactly 20 GB free is not "under 20 GB"; just under it is.
+        XCTAssertEqual(SummaryChecks.disk(free: 20 * gb, total: 1000 * gb, smart: nil)?.reasons, [.lowDiskSpace])
+        XCTAssertEqual(SummaryChecks.disk(free: 20 * gb - 1, total: 1000 * gb, smart: nil)?.reasons, [.lowDiskSpace])
+        XCTAssertEqual(SummaryChecks.disk(free: 20 * gb, total: 100 * gb, smart: nil)?.reasons, [])
+        // 99 GB of 1 TB is 9.9%: flagged. 100 GB is at the cap: not flagged.
+        XCTAssertEqual(SummaryChecks.disk(free: 99 * gb, total: 1000 * gb, smart: nil)?.reasons, [.lowDiskSpace])
+        XCTAssertEqual(SummaryChecks.disk(free: 100 * gb, total: 1001 * gb, smart: nil)?.reasons, [])
+    }
 }

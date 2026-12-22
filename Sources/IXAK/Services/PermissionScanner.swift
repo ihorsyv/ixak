@@ -125,19 +125,19 @@ enum PermissionScanner {
         var db: OpaquePointer?
         let opened = sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil)
         defer { sqlite3_close(db) }
-        guard opened == SQLITE_OK else { return .failure(error(opened, db)) }
+        guard opened == SQLITE_OK else { return .failure(error(opened, db, path: path)) }
 
         let sql = "SELECT service, client, client_type, auth_value, last_modified FROM access"
         var statement: OpaquePointer?
         let prepared = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
         defer { sqlite3_finalize(statement) }
-        guard prepared == SQLITE_OK else { return .failure(error(prepared, db)) }
+        guard prepared == SQLITE_OK else { return .failure(error(prepared, db, path: path)) }
 
         var rows: [TCCRow] = []
         while true {
             let step = sqlite3_step(statement)
             if step == SQLITE_DONE { break }
-            guard step == SQLITE_ROW else { return .failure(error(step, db)) }
+            guard step == SQLITE_ROW else { return .failure(error(step, db, path: path)) }
             guard let service = sqlite3_column_text(statement, 0),
                   let client = sqlite3_column_text(statement, 1) else { continue }
             rows.append(TCCRow(
@@ -151,12 +151,20 @@ enum PermissionScanner {
         return .success(rows)
     }
 
-    private static func error(_ code: Int32, _ db: OpaquePointer?) -> ReadError {
-        // Not being allowed to open or read the file is the Full Disk Access case.
-        let protected: Set<Int32> = [SQLITE_CANTOPEN, SQLITE_PERM, SQLITE_AUTH, SQLITE_READONLY]
-        if protected.contains(code) { return .noAccess }
+    private static func error(_ code: Int32, _ db: OpaquePointer?, path: String) -> ReadError {
         let text = db.flatMap { sqlite3_errmsg($0) }.map { String(cString: $0) } ?? "error \(code)"
-        return ReadError(code: code, message: text)
+        let named = ReadError(code: code, message: "\((path as NSString).lastPathComponent): \(text)")
+        // Permission codes mean Full Disk Access. "Cannot open" means it only
+        // when the file is not readable at all; a readable file that still
+        // fails to open is a different problem and is reported as one.
+        switch code {
+        case SQLITE_AUTH, SQLITE_PERM:
+            return .noAccess
+        case SQLITE_CANTOPEN:
+            return access(path, R_OK) == 0 ? named : .noAccess
+        default:
+            return named
+        }
     }
 
     private static func describe(_ grant: PermissionGrant) -> (name: String, installed: Bool) {
