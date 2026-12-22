@@ -114,7 +114,7 @@ enum PhotoScanner {
         let inSimilar = Set(result.similar.flatMap { $0.items.map(\.id) })
         result.documents.removeAll { inDuplicates.contains($0.id) || inSimilar.contains($0.id) }
         result.screenRecordings.sort { $0.bytes > $1.bytes }
-        let all = result.screenshots + result.documents + result.screenRecordings + result.largeVideos + result.similar.flatMap(\.items)
+        let all = result.screenshots + result.screenRecordings + result.largeVideos + result.similar.flatMap(\.items)
             + result.duplicates.flatMap(\.items)
         // Деление «на iPhone / в iCloud» показываем, только если оно известно для всех файлов с известным размером:
         // иначе у неизвестных в «на iPhone» попал бы их полный размер.
