@@ -29,6 +29,11 @@ struct AutostartView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
+                                if let badge = item.signature.flatMap(SignatureBadge.init) {
+                                    BilingualLabel(badge.text)
+                                        .font(.caption)
+                                        .foregroundStyle(badge.needsAttention ? Color.orange : Color.secondary)
+                                }
                             }
                             Spacer()
                             BilingualLabel(item.scope)
@@ -86,6 +91,15 @@ struct AutostartView: View {
                 items = result
                 isScanning = false
             }
+            let urls = result.map(\.url)
+            let signatures = await Task.detached {
+                Dictionary(uniqueKeysWithValues: urls.map { ($0, AutostartSignature.check(plistAt: $0)) })
+            }.value
+            await MainActor.run {
+                for index in items.indices {
+                    items[index].signature = signatures[items[index].url]
+                }
+            }
         }
     }
 
@@ -104,6 +118,43 @@ struct AutostartView: View {
 
     private func failureReason(_ failures: [URL: Error]) -> String {
         failures.values.first?.localizedDescription ?? "?"
+    }
+}
+
+/// Plain wording for a signature fact. Orange only where something is
+/// actually off (no signature, broken signature, missing program); a
+/// developer or ad-hoc signature is shown as information, not as a warning.
+struct SignatureBadge {
+    let text: BilingualText
+    let needsAttention: Bool
+
+    init?(_ kind: SignatureKind) {
+        switch kind {
+        case .apple:
+            text = BilingualText(en: "Signed by Apple", ru: "Подпись Apple")
+            needsAttention = false
+        case .developer(let name):
+            let who = name ?? "?"
+            text = BilingualText(en: "Signed: \(who)", ru: "Подписано: \(who)")
+            needsAttention = false
+        case .adHoc:
+            text = BilingualText(en: "Signed without a developer certificate", ru: "Подпись без сертификата разработчика")
+            needsAttention = false
+        case .unsigned:
+            text = BilingualText(en: "Not signed", ru: "Нет подписи")
+            needsAttention = true
+        case .invalid:
+            text = BilingualText(en: "Signature does not match the file", ru: "Подпись не совпадает с файлом")
+            needsAttention = true
+        case .missing:
+            text = BilingualText(en: "Program not found at the path in the plist", ru: "Программы нет по пути из plist")
+            needsAttention = true
+        case .noProgram:
+            text = BilingualText(en: "The plist names no program", ru: "В plist не указана программа")
+            needsAttention = false
+        case .unknown:
+            return nil
+        }
     }
 }
 

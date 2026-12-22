@@ -6,6 +6,8 @@ struct AutostartItem: Identifiable {
     let label: String
     let scope: BilingualText
     var isSelected: Bool = false
+    /// Filled in after the list is shown; nil while still being checked.
+    var signature: SignatureKind?
 
     var isWritable: Bool {
         FileManager.default.isDeletableFile(atPath: url.path)
