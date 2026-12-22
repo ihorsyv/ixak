@@ -5,6 +5,9 @@ struct DeviceBackupsView: View {
     @State private var state: DeviceBackupScanResult?
     @State private var backups: [DeviceBackup] = []
     @State private var isScanning = false
+    @State private var isMoving = false
+    /// Only the newest scan's result is applied.
+    @State private var scanGeneration = 0
     @State private var showConfirm = false
     @State private var lastResult: BilingualText?
 
@@ -34,8 +37,8 @@ struct DeviceBackupsView: View {
                 } label: {
                     BilingualLabel(en: "Rescan", ru: "Обновить")
                 }
-                .disabled(isScanning)
-                if isScanning { ProgressView().controlSize(.small) }
+                .disabled(isScanning || isMoving)
+                if isScanning || isMoving { ProgressView().controlSize(.small) }
                 Spacer()
                 if !backups.isEmpty {
                     BilingualLabel(
@@ -47,7 +50,7 @@ struct DeviceBackupsView: View {
                     } label: {
                         BilingualLabel(en: "Move Selected to Trash", ru: "Переместить выбранное в корзину")
                     }
-                    .disabled(selected.isEmpty || isScanning)
+                    .disabled(selected.isEmpty || isScanning || isMoving)
                 }
             }
             .padding()
@@ -74,8 +77,8 @@ struct DeviceBackupsView: View {
         case .noAccess:
             VStack(alignment: .leading, spacing: 8) {
                 BilingualLabel(
-                    en: "macOS does not let IXAK read the backup folder. Give IXAK Full Disk Access, then press Rescan. After every IXAK update remove it there with the minus button and add it again.",
-                    ru: "macOS не даёт IXAK прочитать папку с копиями. Дайте IXAK полный доступ к диску и нажмите «Обновить». После каждого обновления IXAK уберите его там кнопкой «минус» и добавьте заново."
+                    en: "macOS does not let IXAK read the backup folder. Give IXAK Full Disk Access, then quit and reopen IXAK. After every IXAK update remove it there with the minus button, add it again and reopen IXAK.",
+                    ru: "macOS не даёт IXAK прочитать папку с копиями. Дайте IXAK полный доступ к диску, затем закройте и снова откройте IXAK. После каждого обновления IXAK уберите его там кнопкой «минус», добавьте заново и перезапустите IXAK."
                 )
                 Button {
                     openFullDiskAccessSettings()
@@ -183,18 +186,20 @@ struct DeviceBackupsView: View {
             let date = backup.lastBackup.map(dateText) ?? (en ? "date unknown" : "дата неизвестна")
             return "- \(name), \(date), \(backup.sizeFormatted)"
         }
-        let lastCopies = selected.filter(\.isLatestOfDevice)
-        if !lastCopies.isEmpty {
+        let impact = DeviceBackupScanner.deletionImpact(of: selected, among: backups)
+        if !impact.noneLeft.isEmpty {
+            let names = impact.noneLeft.joined(separator: ", ")
             lines.append("")
-            if selected.count == 1 {
-                lines.append(en
-                    ? "This is the latest backup of this device on this Mac. Without it, the device can only be restored from an older copy or from iCloud."
-                    : "Это последняя копия этого устройства на этом Mac. Без неё устройство можно будет восстановить только из более старой копии или из iCloud.")
-            } else {
-                lines.append(en
-                    ? "Among them is the latest backup of a device on this Mac. Without it, that device can only be restored from an older copy or from iCloud."
-                    : "Среди них последняя копия устройства на этом Mac. Без неё это устройство можно будет восстановить только из более старой копии или из iCloud.")
-            }
+            lines.append(en
+                ? "No backup of \(names) will be left on this Mac. Such a device can then be restored only from iCloud, if it backs up there."
+                : "На этом Mac не останется ни одной копии: \(names). Восстановить такое устройство можно будет только из iCloud, если оно туда копируется.")
+        }
+        if !impact.latestGone.isEmpty {
+            let names = impact.latestGone.joined(separator: ", ")
+            lines.append("")
+            lines.append(en
+                ? "The latest backup of \(names) goes; only an older one stays on this Mac."
+                : "Уходит последняя копия: \(names). На этом Mac останется только более старая.")
         }
         lines.append("")
         lines.append(en
@@ -204,11 +209,13 @@ struct DeviceBackupsView: View {
     }
 
     private func scan() {
-        guard !isScanning else { return }
+        scanGeneration += 1
+        let generation = scanGeneration
         isScanning = true
         Task {
             let result = await Task.detached { DeviceBackupScanner.standard.scan() }.value
             await MainActor.run {
+                guard generation == scanGeneration else { return }
                 state = result
                 if case .found(let found) = result {
                     backups = found
@@ -223,6 +230,7 @@ struct DeviceBackupsView: View {
     private func moveSelected() {
         let toMove = selected
         lastResult = nil
+        isMoving = true
         Task {
             let failures = await Task.detached { DeviceBackupScanner.moveToTrash(toMove) }.value
             await MainActor.run {
@@ -239,6 +247,7 @@ struct DeviceBackupsView: View {
                         ru: "Перемещено: \(moved), не удалось: \(failures.count) (\(reason))"
                     )
                 }
+                isMoving = false
                 scan()
             }
         }

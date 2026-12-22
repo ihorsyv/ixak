@@ -104,12 +104,34 @@ final class DeviceBackupScannerTests: XCTestCase {
         XCTAssertEqual(latest, ["new", "pad"])
     }
 
-    func testUndatedBackupIsLatestOnlyWhenAlone() throws {
+    func testUndatedBackupsAreAllLatestWhenNoneIsDated() throws {
         try makeBackup("undated", device: "phone", day: nil)
         try makeBackup("dated", device: "phone", day: 3)
-        try makeBackup("solo", device: "watch", day: nil)
+        try makeBackup("w1", device: "watch", day: nil)
+        try makeBackup("w2", device: "watch", day: nil)
         let latest = Set(try found().filter(\.isLatestOfDevice).map(\.url.lastPathComponent))
-        XCTAssertEqual(latest, ["dated", "solo"])
+        XCTAssertEqual(latest, ["dated", "w1", "w2"])
+    }
+
+    private func impact(deleting names: Set<String>) throws -> DeviceBackupScanner.DeletionImpact {
+        let all = try found()
+        return DeviceBackupScanner.deletionImpact(of: all.filter { names.contains($0.url.lastPathComponent) }, among: all)
+    }
+
+    func testDeletionImpact() throws {
+        try makeBackup("old", device: "phone", name: "iPhone", day: 1)
+        try makeBackup("new", device: "phone", name: "iPhone", day: 5)
+        try makeBackup("pad", device: "ipad", name: "iPad", day: 2)
+        XCTAssertEqual(try impact(deleting: ["old"]), .init())
+        XCTAssertEqual(try impact(deleting: ["new"]), .init(noneLeft: [], latestGone: ["iPhone"]))
+        XCTAssertEqual(try impact(deleting: ["old", "new"]), .init(noneLeft: ["iPhone"], latestGone: []))
+        XCTAssertEqual(try impact(deleting: ["pad"]), .init(noneLeft: ["iPad"], latestGone: []))
+    }
+
+    func testDeletingAllUndatedBackupsSaysNoneLeft() throws {
+        try makeBackup("w1", device: "watch", name: "Pad", day: nil)
+        try makeBackup("w2", device: "watch", name: "Pad", day: nil)
+        XCTAssertEqual(try impact(deleting: ["w1", "w2"]), .init(noneLeft: ["Pad"], latestGone: []))
     }
 
     func testNewestFirst() throws {

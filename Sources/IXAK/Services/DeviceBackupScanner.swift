@@ -86,21 +86,45 @@ struct DeviceBackupScanner {
         )
     }
 
-    /// Marks the newest backup of each device. A backup without a date is
-    /// marked only when it is the device's sole backup, since it cannot be
-    /// ordered against the others.
+    /// Marks the newest backup of each device. Undated backups cannot be
+    /// ordered, so when none of a device's backups has a date, all of them
+    /// are marked.
     static func markLatest(_ backups: inout [DeviceBackup]) {
         let byDevice = Dictionary(grouping: backups.indices, by: { backups[$0].deviceID })
         for indices in byDevice.values {
-            if indices.count == 1 {
-                backups[indices[0]].isLatestOfDevice = true
-                continue
-            }
             let dated = indices.filter { backups[$0].lastBackup != nil }
             if let newest = dated.max(by: { backups[$0].lastBackup! < backups[$1].lastBackup! }) {
                 backups[newest].isLatestOfDevice = true
+            } else {
+                indices.forEach { backups[$0].isLatestOfDevice = true }
             }
         }
+    }
+
+    /// What deleting `selected` does to each device's backups on this Mac.
+    struct DeletionImpact: Equatable {
+        /// Devices that would have no backup left on this Mac.
+        var noneLeft: [String] = []
+        /// Devices losing their latest backup but keeping an older one.
+        var latestGone: [String] = []
+    }
+
+    static func deletionImpact(of selected: [DeviceBackup], among all: [DeviceBackup]) -> DeletionImpact {
+        let selectedIDs = Set(selected.map(\.id))
+        var impact = DeletionImpact()
+        let byDevice = Dictionary(grouping: all, by: \.deviceID)
+        for deviceID in byDevice.keys.sorted() {
+            let backups = byDevice[deviceID]!
+            let going = backups.filter { selectedIDs.contains($0.id) }
+            guard !going.isEmpty else { continue }
+            let name = backups.compactMap(\.deviceName).first ?? deviceID
+            if going.count == backups.count {
+                impact.noneLeft.append(name)
+            } else if going.contains(where: \.isLatestOfDevice) {
+                impact.latestGone.append(name)
+            }
+        }
+        return impact
     }
 
     static func moveToTrash(_ backups: [DeviceBackup]) -> [URL: Error] {
