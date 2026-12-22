@@ -40,6 +40,7 @@ struct SummaryItem: Identifiable {
 enum SummaryChecks {
     static let lowDiskFraction = 0.10
     static let lowDiskBytes: Int64 = 20_000_000_000
+    static let lowDiskPercentCapBytes: Int64 = 100_000_000_000
     static let worrisomeBatteryPercent = 80.0
     static let backupsHeavyBytes: Int64 = 20_000_000_000
 
@@ -60,7 +61,10 @@ enum SummaryChecks {
         var spaceEN: String?
         var spaceRU: String?
         if let free, let total, total > 0 {
-            lowSpace = free < lowDiskBytes || Double(free) / Double(total) < lowDiskFraction
+            // The percentage alone is too coarse on big disks: 10% of 4 TB is
+            // 400 GB, which is not "low". It only counts below 100 GB.
+            lowSpace = free < lowDiskBytes
+                || (Double(free) / Double(total) < lowDiskFraction && free < lowDiskPercentCapBytes)
             spaceEN = "\(size(free)) free of \(size(total))"
             spaceRU = "Свободно \(size(free)) из \(size(total))"
         }

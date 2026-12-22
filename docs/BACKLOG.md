@@ -19,11 +19,17 @@
 ## Summary
 - S.M.A.R.T. is read from `diskutil info -plist /` (the APFS volume). It returns "Verified" on the dev Mac (Apple Silicon, macOS 26.6), but on other Macs the key may be missing; the row then says nothing about S.M.A.R.T. If that turns out common, resolve the physical store (`APFSPhysicalStores`, then `diskutil info <disk>`) (review 2026-12-22).
 - Time Machine row (age of the last backup) was dropped in review: the layout of /Library/Preferences/com.apple.TimeMachine.plist (`Destinations[].SnapshotDates`) could not be checked, the dev Mac has no Time Machine, and any guess either says "not set up" wrongly or never flags an old backup. Bring it back only after reading the file on a Mac where Time Machine is set up; do not use `tmutil latestbackup`, it tries to mount the backup disk (review 2026-12-22).
+- SIP in a custom configuration reads as "could not check" instead of its own wording.
+- `diskutil` is run without a timeout; a hung tool would keep the S.M.A.R.T. read open.
+- The iPhone-backup size is walked again on every re-check (at most once per minute); cache it if big backup sets feel slow.
 
 ## Autostart
 
 - Programs named by a bare name (found through PATH or WorkingDirectory), `~` paths and `BundleProgram` are not resolved; their rows show "Could not check the signature". Resolving them would need launchd's own lookup rules.
 - Signature checks run one after another in one task; if badges ever feel slow, run them concurrently.
+- An Apple Development (free) certificate passes the "chain leads to Apple" test and reads as "Signed: name". A separate "development certificate" kind would tell it from Developer ID.
+- The "Apple tool with arguments" rule covers /bin, /usr/bin, /sbin, /usr/sbin only; add /usr/libexec if a real entry shows up.
+- Signature checks are not cancelled when a newer scan starts, and a rescan clears the badges until they are recomputed; carry them over by URL and check `Task.isCancelled`.
 
 ## Uninstall (rare cases)
 - Removing only the preferences file of an orphan hides its other folders from the next scan.

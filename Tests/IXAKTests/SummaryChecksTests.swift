@@ -167,4 +167,13 @@ final class SummaryChecksTests: XCTestCase {
         let ordered = SummaryChecks.ordered([item("a", .info), item("b", .ok), item("c", .attention), item("d", .ok), item("e", .attention)])
         XCTAssertEqual(ordered.map(\.id), ["c", "e", "b", "d", "a"])
     }
+
+    func testPercentRuleDoesNotFlagBigDisks() {
+        // 8% of 4 TB is 320 GB free: plenty.
+        let big = SummaryChecks.disk(free: 320 * gb, total: 4000 * gb, smart: nil)
+        XCTAssertEqual(big?.reasons, [])
+        // 8% of 500 GB is 40 GB free: the percentage rule still applies.
+        let small = SummaryChecks.disk(free: 40 * gb, total: 500 * gb, smart: nil)
+        XCTAssertEqual(small?.reasons, [.lowDiskSpace])
+    }
 }
