@@ -206,7 +206,9 @@ struct MonthReviewView: View {
             }
         }
         .onChange(of: marked) { save() }
+        // Закрытие полноэкранного просмотра запускает .task заново: загружаем только при первом входе.
         .task {
+            guard assets == nil else { return }
             reviewed = MonthMarks.reviewed(month.id)
             marked = MonthMarks.marked(month.id)
             await loadAssets()
@@ -305,6 +307,7 @@ struct SwipeCard: View {
             .shadow(color: .black.opacity(0.15), radius: 10, y: 4)
             .task(id: asset.localIdentifier) {
                 // Крупно и при необходимости из iCloud: следующая карточка грузится заранее, пока смотрят эту.
+                guard image == nil else { return }   // уже загружена: не качаем снова после закрытия просмотра
                 let img = await loadImage(asset, side: 1200, highQuality: true)
                 if Task.isCancelled { return }
                 image = img
@@ -384,6 +387,7 @@ struct MonthSummaryView: View {
             }
         }
         .task {
+            guard items == nil else { return }   // сетку собираем один раз, иначе снятые отметки исчезнут
             let list = month.ids.filter { marked.contains($0) }.compactMap { assets[$0] }
             items = await Task.detached(priority: .userInitiated) { list.map(PhotoScanner.makeItem) }.value
         }
