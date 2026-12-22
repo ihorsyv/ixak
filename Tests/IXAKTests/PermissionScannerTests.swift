@@ -27,6 +27,16 @@ final class PermissionScannerTests: XCTestCase {
         XCTAssertEqual(grants.first?.changed, Date(timeIntervalSince1970: 300))
     }
 
+    func testNewerDenialInAnotherDatabaseBeatsOlderAllow() {
+        let grants = PermissionScanner.grants(from: [
+            row("kTCCServiceCamera", "x.app", auth: 2, at: 100),
+            row("kTCCServiceCamera", "x.app", auth: 0, at: 300),
+            row("kTCCServiceCamera", "y.app", auth: 0, at: 100),
+            row("kTCCServiceCamera", "y.app", auth: 2, at: 300),
+        ])
+        XCTAssertEqual(grants.map(\.client), ["y.app"])
+    }
+
     func testPathClientsAreMarked() {
         let grants = PermissionScanner.grants(from: [row("kTCCServiceCamera", "/usr/local/bin/tool", type: 1)])
         XCTAssertEqual(grants.first?.isPath, true)
@@ -35,7 +45,7 @@ final class PermissionScannerTests: XCTestCase {
     func testMissingDatabaseIsNoAccessNeverEmpty() {
         let result = PermissionScanner.readRows(path: "/nonexistent/dir/TCC.db")
         guard case .failure(let error) = result else { return XCTFail("expected failure") }
-        XCTAssertEqual(error, .noAccess)
+        XCTAssertTrue(error.isAccess)
     }
 
     func testReadsRowsFromADatabaseWithTheTCCColumns() throws {
@@ -62,6 +72,6 @@ final class PermissionScannerTests: XCTestCase {
         sqlite3_exec(db, "CREATE TABLE access (only_one TEXT);", nil, nil, nil)
         sqlite3_close(db)
         guard case .failure(let error) = PermissionScanner.readRows(path: path) else { return XCTFail("expected failure") }
-        XCTAssertNotEqual(error, .noAccess)
+        XCTAssertFalse(error.isAccess)
     }
 }

@@ -57,7 +57,9 @@ struct PermissionListEntry: Identifiable {
 enum PermissionScan {
     /// A permission database could not be opened: macOS protects them and
     /// IXAK needs Full Disk Access.
-    case noAccess
+    /// `detail` is the raw reason, shown small under the Full Disk Access
+    /// text, so a user who already granted access can see it is not that.
+    case noAccess(detail: String)
     case failed(String)
     case found([PermissionListEntry])
 }
@@ -72,22 +74,28 @@ enum PermissionScanner {
     /// `auth_value` 2 means "allowed" in the TCC table; 0 denied, 3 limited.
     private static let allowedValue = 2
 
-    /// Pure part: rows -> grants. Only "allowed" rows of the listed services;
-    /// a client present in both databases is listed once, newest change.
+    /// Pure part: rows -> grants. For each app and service only the newest
+    /// row counts (a later "denied" in either database beats an older
+    /// "allowed"); then only "allowed" ones of the listed services are kept.
     static func grants(from rows: [TCCRow]) -> [PermissionGrant] {
-        var byKey: [String: PermissionGrant] = [:]
-        for row in rows where row.authValue == allowedValue {
-            guard let service = PermissionService(rawValue: row.service) else { continue }
-            let grant = PermissionGrant(
-                service: service,
-                client: row.client,
-                isPath: row.clientType == 1,
-                changed: Date(timeIntervalSince1970: TimeInterval(row.lastModified))
-            )
-            if let existing = byKey[grant.id], existing.changed >= grant.changed { continue }
-            byKey[grant.id] = grant
+        var newest: [String: TCCRow] = [:]
+        for row in rows where PermissionService(rawValue: row.service) != nil {
+            let key = "\(row.service)|\(row.clientType)|\(row.client)"
+            if let existing = newest[key], existing.lastModified >= row.lastModified { continue }
+            newest[key] = row
         }
-        return Array(byKey.values)
+        return newest.values
+            .filter { $0.authValue == allowedValue }
+            .compactMap { row in
+                PermissionService(rawValue: row.service).map {
+                    PermissionGrant(
+                        service: $0,
+                        client: row.client,
+                        isPath: row.clientType == 1,
+                        changed: Date(timeIntervalSince1970: TimeInterval(row.lastModified))
+                    )
+                }
+            }
     }
 
     static func scan() -> PermissionScan {
@@ -96,7 +104,7 @@ enum PermissionScanner {
             switch readRows(path: path) {
             case .success(let r): rows += r
             case .failure(let error):
-                return error == .noAccess ? .noAccess : .failed(error.message)
+                return error.isAccess ? .noAccess(detail: error.message) : .failed(error.message)
             }
         }
         let entries = grants(from: rows)
@@ -114,11 +122,10 @@ enum PermissionScanner {
         return .found(entries)
     }
 
-    struct ReadError: Error, Equatable {
-        let code: Int32
+    struct ReadError: Error {
+        /// The open or read was refused; shown as the Full Disk Access case.
+        let isAccess: Bool
         let message: String
-        static let noAccess = ReadError(code: SQLITE_CANTOPEN, message: "no access")
-        static func == (a: ReadError, b: ReadError) -> Bool { a.code == b.code }
     }
 
     static func readRows(path: String) -> Result<[TCCRow], ReadError> {
@@ -153,18 +160,13 @@ enum PermissionScanner {
 
     private static func error(_ code: Int32, _ db: OpaquePointer?, path: String) -> ReadError {
         let text = db.flatMap { sqlite3_errmsg($0) }.map { String(cString: $0) } ?? "error \(code)"
-        let named = ReadError(code: code, message: "\((path as NSString).lastPathComponent): \(text)")
-        // Permission codes mean Full Disk Access. "Cannot open" means it only
-        // when the file is not readable at all; a readable file that still
-        // fails to open is a different problem and is reported as one.
-        switch code {
-        case SQLITE_AUTH, SQLITE_PERM:
-            return .noAccess
-        case SQLITE_CANTOPEN:
-            return access(path, R_OK) == 0 ? named : .noAccess
-        default:
-            return named
-        }
+        let message = "\((path as NSString).lastPathComponent): \(text)"
+        // Whether a refusal comes from missing Full Disk Access or from
+        // something else cannot be told apart reliably (file permissions say
+        // "readable" either way), so every refusal is shown as the access
+        // case, with the raw reason underneath. Any other code is its own error.
+        let refused: Set<Int32> = [SQLITE_CANTOPEN, SQLITE_PERM, SQLITE_AUTH, SQLITE_READONLY]
+        return ReadError(isAccess: refused.contains(code), message: message)
     }
 
     private static func describe(_ grant: PermissionGrant) -> (name: String, installed: Bool) {

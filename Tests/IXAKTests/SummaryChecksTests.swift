@@ -178,11 +178,11 @@ final class SummaryChecksTests: XCTestCase {
     }
 
     func testDiskThresholdBoundaries() {
-        // Exactly 20 GB free is not "under 20 GB"; just under it is.
-        XCTAssertEqual(SummaryChecks.disk(free: 20 * gb, total: 1000 * gb, smart: nil)?.reasons, [.lowDiskSpace])
-        XCTAssertEqual(SummaryChecks.disk(free: 20 * gb - 1, total: 1000 * gb, smart: nil)?.reasons, [.lowDiskSpace])
+        // The 20 GB rule on its own (20 GB of 100 GB is 20%, so no percent rule).
         XCTAssertEqual(SummaryChecks.disk(free: 20 * gb, total: 100 * gb, smart: nil)?.reasons, [])
-        // 99 GB of 1 TB is 9.9%: flagged. 100 GB is at the cap: not flagged.
+        XCTAssertEqual(SummaryChecks.disk(free: 20 * gb - 1, total: 100 * gb, smart: nil)?.reasons, [.lowDiskSpace])
+        // The percent rule: 99 GB of 1 TB is 9.9% and under the 100 GB cap;
+        // at 100 GB free it no longer applies.
         XCTAssertEqual(SummaryChecks.disk(free: 99 * gb, total: 1000 * gb, smart: nil)?.reasons, [.lowDiskSpace])
         XCTAssertEqual(SummaryChecks.disk(free: 100 * gb, total: 1001 * gb, smart: nil)?.reasons, [])
     }

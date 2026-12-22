@@ -38,12 +38,13 @@ struct PermissionsView: View {
         switch result {
         case nil:
             Spacer()
-        case .noAccess:
+        case .noAccess(let detail):
             VStack(alignment: .leading, spacing: 8) {
                 BilingualLabel(
                     en: "macOS keeps this list in protected files that IXAK cannot read. Give IXAK Full Disk Access, then quit and reopen IXAK. After every IXAK update remove it there with the minus button, add it again and reopen IXAK.",
                     ru: "macOS хранит этот список в защищённых файлах, которые IXAK не может прочитать. Дайте IXAK полный доступ к диску, затем закройте и снова откройте IXAK. После каждого обновления IXAK уберите его там кнопкой «минус», добавьте заново и перезапустите IXAK."
                 )
+                Text(detail).font(.caption).foregroundStyle(.secondary)
                 Button {
                     open("Privacy_AllFiles")
                 } label: {
