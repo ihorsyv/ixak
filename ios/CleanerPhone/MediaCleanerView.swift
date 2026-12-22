@@ -43,6 +43,10 @@ struct MediaCleanerView: View {
                             Text("Видео с ещё неизвестным размером не проверены: \(lib.result.unknownSizeVideos). Повторите сканирование позже.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
+                        if lib.result.unknownSizeRecordings > 0 {
+                            Text("Записи экрана с ещё неизвестным размером в сумму не вошли: \(lib.result.unknownSizeRecordings).")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         Button("Сканировать заново") { Task { await lib.scan() } }
                     }
                 } footer: {

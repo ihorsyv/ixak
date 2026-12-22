@@ -94,7 +94,10 @@ enum PhotoScanner {
                 let asset = videos.object(at: i)
                 let item = makeItem(asset)
                 // Записи экрана своей категорией, даже маленькие и с ещё неизвестным размером.
-                if asset.mediaSubtypes.contains(.videoScreenRecording) { result.screenRecordings.append(item) }
+                if asset.mediaSubtypes.contains(.videoScreenRecording) {
+                    result.screenRecordings.append(item)
+                    if !item.sizeKnown { result.unknownSizeRecordings += 1 }
+                }
                 else if !item.sizeKnown { result.unknownSizeVideos += 1 }
                 else if item.bytes >= largeVideoBytes { result.largeVideos.append(item) }
             }

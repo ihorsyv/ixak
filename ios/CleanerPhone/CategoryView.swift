@@ -235,11 +235,11 @@ private final class ImageRequest: @unchecked Sendable {
             finish(img ?? draft)
         }
         lock.lock()
-        if resumed { lock.unlock(); return }
         id = rid
         let cancelNow = cancelled
         lock.unlock()
-        // Отмена пришла, пока запрос создавался: отменяем его сейчас.
+        // Отмена пришла, пока запрос создавался: задача уже завершена в cancel(), а сам запрос
+        // (например, загрузка из iCloud) ещё идёт. Отменяем его сейчас. Отмена завершённого запроса безвредна.
         if cancelNow { PHImageManager.default().cancelImageRequest(rid) }
     }
 

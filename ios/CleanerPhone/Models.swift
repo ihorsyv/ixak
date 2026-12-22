@@ -54,7 +54,8 @@ struct ScanResult {
     var screenshots: [Item] = []
     var screenRecordings: [Item] = []   // любого размера, в «Больших видео» не повторяются
     var largeVideos: [Item] = []
-    var unknownSizeVideos = 0   // iOS ещё не сообщила размер, проверить не смогли
+    var unknownSizeVideos = 0
+    var unknownSizeRecordings = 0   // в категории есть, но в сумму не вошли: размер ещё неизвестен   // iOS ещё не сообщила размер, проверить не смогли
     /// Можно ли делить размер на «на iPhone» и «в iCloud». Если iOS не сообщает, показываем только полный.
     var localKnown = false
     /// iOS сообщила, что лежит на iPhone, хотя бы для части файлов. Тогда показываем верхнюю границу «до X»:
