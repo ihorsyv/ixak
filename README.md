@@ -28,6 +28,7 @@ It is not on the App Store and needs Xcode to install. Details, limits and build
 - **iPhone Backups** - lists iPhone/iPad backups that Finder made on this Mac (device, model, iOS version, date, size, encrypted or not) and marks the latest backup of each device; selected backups go to the Trash after a confirmation that names them. Nothing is selected automatically; iCloud backups are not touched. Needs Full Disk Access, since macOS protects the backup folder
 - **Uninstall** - removes an app completely together with its leftovers in `~/Library`, plus a separate search for orphaned files (leftovers of apps already removed)
 - **Autostart** - list of LaunchAgents/LaunchDaemons, with the option to disable and remove user entries
+- **Permissions** - shows which apps are allowed to use the camera, the microphone and screen recording, with the date the permission was last changed, and marks grants whose app is no longer on this Mac. Read-only: to take a permission away it opens the matching System Settings pane. Needs Full Disk Access, since macOS keeps the list in protected files
 - **Maintenance** - one-off maintenance commands: Spotlight reindex and DNS flush; each says when it helps and what happens after it
 - **About** - version, build commit, manual update check with a link to the release page (on a button press, never in the background)
 
@@ -37,7 +38,7 @@ Works fully offline: the network is used only when you press "Check for Updates"
 
 To delete orphaned files inside other apps' sandbox containers (`~/Library/Containers/...`), IXAK needs Full Disk Access:
 System Settings → Privacy & Security → Full Disk Access. Without it those files simply will not be deleted.
-The iPhone Backups section needs the same access to read `~/Library/Application Support/MobileSync/Backup`; without it the section says so and offers to open the settings.
+The iPhone Backups section needs the same access to read `~/Library/Application Support/MobileSync/Backup`, and the Permissions section to read the privacy databases (`TCC.db`); without it they say so and offer to open the settings.
 Cleanup/Storage/Autostart only touch items the process can already access. Storage never looks inside iPhone backups (`~/Library/Application Support/MobileSync`): deleting one file there would break a backup, so backups are handled whole in their own section.
 
 ## Updates
