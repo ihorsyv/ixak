@@ -11,10 +11,19 @@ struct MaintenanceAction: Identifiable {
     let needsAdmin: Bool
     /// Returns the command's raw output (possibly empty), shown only under "Details".
     let run: () throws -> String
-    /// Some commands exit 0 without doing the job (mdutil on a volume with
-    /// indexing off). Given the output, returns a warning to show instead
-    /// of the success text, or nil when the command did what it says.
-    var warning: ((String) -> BilingualText?)? = nil
+    /// These commands exit 0 even when they did not do the job (indexing
+    /// off, nothing to remove, a verb dropped in a newer macOS), and the
+    /// wording of those cases varies. So the success text is shown only
+    /// when the output is exactly what the command prints on success;
+    /// anything else is shown to the user as is.
+    let succeeded: (String) -> Bool
+}
+
+/// The output split into trimmed, non-empty lines.
+private func lines(_ output: String) -> [String] {
+    output.split(whereSeparator: \.isNewline)
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
 }
 
 enum MaintenanceError: LocalizedError {
@@ -52,15 +61,8 @@ enum MaintenanceActions {
             ),
             needsAdmin: true,
             run: { try runPrivileged("mdutil -E /") },
-            // mdutil exits 0 and prints "Indexing disabled." when indexing is
-            // off for the volume: no re-index happens then.
-            warning: { output in
-                guard output.localizedCaseInsensitiveContains("disabled") else { return nil }
-                return BilingualText(
-                    en: "Spotlight indexing is turned off for this disk, so nothing is re-indexed and search will not improve. Turn indexing back on first.",
-                    ru: "Индексация Spotlight для этого диска выключена, поэтому ничего не переиндексируется и поиск не исправится. Сначала включите индексацию."
-                )
-            }
+            // On success mdutil prints "/:" and "Indexing enabled."
+            succeeded: { lines($0) == ["/:", "Indexing enabled."] }
         ),
         MaintenanceAction(
             id: "dns",
@@ -74,7 +76,9 @@ enum MaintenanceActions {
                 ru: "Кэш DNS очищен. Перезагрузите страницу в браузере."
             ),
             needsAdmin: true,
-            run: { try runPrivileged("dscacheutil -flushcache; killall -HUP mDNSResponder") }
+            run: { try runPrivileged("dscacheutil -flushcache; killall -HUP mDNSResponder") },
+            // Both commands print nothing on success.
+            succeeded: { lines($0).isEmpty }
         ),
         MaintenanceAction(
             id: "fonts",
@@ -92,7 +96,13 @@ enum MaintenanceActions {
             // that used to restart the font service are gone since macOS 14
             // (they print "not supported" and exit 0), so the app restart
             // in afterRun is what makes the change take effect.
-            run: { try run("/usr/bin/atsutil", ["databases", "-removeUser"]) }
+            run: { try run("/usr/bin/atsutil", ["databases", "-removeUser"]) },
+            // On success it prints only "Removing: <path>" lines. When the
+            // cache is already gone it prints an error and still exits 0.
+            succeeded: { output in
+                let lines = lines(output)
+                return !lines.isEmpty && lines.allSatisfy { $0.hasPrefix("Removing:") }
+            }
         ),
     ]
 

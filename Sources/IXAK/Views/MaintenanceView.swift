@@ -6,7 +6,8 @@ struct MaintenanceView: View {
 
     enum Outcome {
         case success(at: Date, output: String)
-        case warning(BilingualText, output: String)
+        /// Exit 0, but not the output the command gives on success.
+        case unclear(output: String)
         case cancelled
         case failure(output: String)
     }
@@ -78,13 +79,19 @@ struct MaintenanceView: View {
                 }
                 details(output)
             }
-        case .warning(let message, let output):
+        case .unclear(let output):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    BilingualLabel(message)
+                    Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
+                    BilingualLabel(
+                        en: "Finished, but the answer is not the usual one for success. Check what the command said:",
+                        ru: "Выполнено, но ответ не такой, как обычно при успехе. Посмотрите, что ответила команда:"
+                    )
                 }
-                details(output)
+                Text(output.isEmpty ? "-" : output)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .cancelled:
             HStack(spacing: 6) {
@@ -131,11 +138,9 @@ struct MaintenanceView: View {
             let outcome: Outcome
             do {
                 let output = try await Task.detached { try action.run() }.value
-                if let warning = action.warning?(output) {
-                    outcome = .warning(warning, output: output)
-                } else {
-                    outcome = .success(at: Date(), output: output)
-                }
+                outcome = action.succeeded(output)
+                    ? .success(at: Date(), output: output)
+                    : .unclear(output: output)
             } catch MaintenanceError.cancelled {
                 outcome = .cancelled
             } catch MaintenanceError.failed(let output) {
