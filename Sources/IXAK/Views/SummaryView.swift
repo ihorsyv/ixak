@@ -8,6 +8,9 @@ struct SummaryView: View {
     @State private var items: [SummaryItem] = []
     @State private var isLoading = false
     @State private var checkedAt: Date?
+    /// Set when the user opens a row to change something; the next return
+    /// re-checks at once. `checkedAt` stays, it is only the label.
+    @State private var needsRecheck = false
     /// Only the newest check's result is applied.
     @State private var generation = 0
 
@@ -104,7 +107,7 @@ struct SummaryView: View {
         if let section = item.section {
             Button {
                 // The user is about to change something: re-check on return.
-                checkedAt = nil
+                needsRecheck = true
                 open(section)
             } label: { content }
                 .buttonStyle(.plain)
@@ -124,13 +127,14 @@ struct SummaryView: View {
 
     private func checkIfStale() {
         if isLoading { return }
-        if let checkedAt, Date().timeIntervalSince(checkedAt) < 60 { return }
+        if !needsRecheck, let checkedAt, Date().timeIntervalSince(checkedAt) < 60 { return }
         check()
     }
 
     private func check() {
         generation += 1
         let mine = generation
+        needsRecheck = false
         isLoading = true
         Task {
             let result = await Task.detached { SummaryProbe.collect() }.value

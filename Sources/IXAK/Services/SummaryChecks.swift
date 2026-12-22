@@ -67,7 +67,7 @@ enum SummaryChecks {
         // Only values that say the drive is failing count. "Not Supported",
         // "Not Available" or a text diskutil adds later are not an alarm.
         let smartTrouble = smart.map { ["Failing", "About to Fail"].contains($0) } ?? false
-        guard spaceEN != nil || smart != nil else { return nil }
+        guard spaceEN != nil || smartTrouble else { return nil }
 
         var en: [String] = []
         var ru: [String] = []
@@ -78,6 +78,11 @@ enum SummaryChecks {
         if let spaceEN, let spaceRU {
             en.append(lowSpace ? "\(spaceEN). Little space left: see Cleanup and Storage." : "\(spaceEN).")
             ru.append(lowSpace ? "\(spaceRU). Мало места: посмотрите «Чистку» и «Хранилище»." : "\(spaceRU).")
+        }
+        // Said only when it was read, so its absence shows it was not checked.
+        if smart == "Verified" {
+            en.append("S.M.A.R.T.: Verified.")
+            ru.append("S.M.A.R.T.: Verified.")
         }
         let status: SummaryStatus = (lowSpace || smartTrouble) ? .attention : .ok
         return SummaryItem(
@@ -159,7 +164,7 @@ enum SummaryChecks {
             ru += " Брандмауэр выключен."
         }
         return SummaryItem(
-            id: "security", status: off.isEmpty ? .ok : .attention, title: title,
+            id: "security", status: !off.isEmpty ? .attention : (unknown.isEmpty ? .ok : .info), title: title,
             detail: BilingualText(en: en, ru: ru), section: .thisMac,
             reasons: (off.isEmpty ? [] : [.protectionOff(off)])
                 + (unknown.isEmpty ? [] : [.protectionUnchecked(unknown)])

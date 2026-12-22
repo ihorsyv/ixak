@@ -41,6 +41,14 @@ final class SummaryChecksTests: XCTestCase {
 
     func testDiskWithNoReadingsIsLeftOut() {
         XCTAssertNil(SummaryChecks.disk(free: nil, total: nil, smart: nil))
+        XCTAssertNil(SummaryChecks.disk(free: nil, total: nil, smart: "Verified"), "a row with nothing to say is not shown")
+    }
+
+    func testSmartIsMentionedOnlyWhenRead() throws {
+        let read = try XCTUnwrap(SummaryChecks.disk(free: 100 * gb, total: 250 * gb, smart: "Verified"))
+        XCTAssertTrue(read.detail.en.contains("S.M.A.R.T."))
+        let notRead = try XCTUnwrap(SummaryChecks.disk(free: 100 * gb, total: 250 * gb, smart: nil))
+        XCTAssertFalse(notRead.detail.en.contains("S.M.A.R.T."))
     }
 
     // MARK: Security readings
@@ -122,7 +130,7 @@ final class SummaryChecksTests: XCTestCase {
 
     func testSecurityUnknownIsNotTreatedAsOff() throws {
         let item = try XCTUnwrap(SummaryChecks.security(.init(sip: true, fileVault: nil, gatekeeper: true, firewall: nil)))
-        XCTAssertEqual(item.status, .ok)
+        XCTAssertEqual(item.status, .info, "not verified is not a green check")
         XCTAssertEqual(item.reasons, [.protectionUnchecked(["FileVault"])])
     }
 
