@@ -46,7 +46,7 @@ struct DeviceBackupsView: View {
                         ru: "Выбрано: \(format(selectedBytes))"
                     )
                     Button {
-                        showConfirm = true
+                        confirmIfListIsCurrent()
                     } label: {
                         BilingualLabel(en: "Move Selected to Trash", ru: "Переместить выбранное в корзину")
                     }
@@ -90,6 +90,11 @@ struct DeviceBackupsView: View {
             }
             .padding()
             Spacer()
+        case .linkTargetMissing(let target):
+            message(BilingualText(
+                en: "The backup folder points to \(target), which is not available now. Connect that disk and press Rescan.",
+                ru: "Папка с копиями ведёт в \(target), а это место сейчас недоступно. Подключите этот диск и нажмите «Обновить»."
+            ))
         case .failed(let reason):
             message(BilingualText(
                 en: "Could not read the backup folder: \(reason)",
@@ -228,6 +233,20 @@ struct DeviceBackupsView: View {
                 }
                 isScanning = false
             }
+        }
+    }
+
+    /// The warnings in the confirmation are worked out from the list; if a
+    /// listed backup was removed elsewhere since the scan, rescan instead.
+    private func confirmIfListIsCurrent() {
+        if DeviceBackupScanner.allStillPresent(backups) {
+            showConfirm = true
+        } else {
+            lastResult = BilingualText(
+                en: "Backups changed since the last scan. The list is updated; select again.",
+                ru: "Копии изменились после сканирования. Список обновлён, выберите заново."
+            )
+            scan()
         }
     }
 

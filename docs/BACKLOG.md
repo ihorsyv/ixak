@@ -13,6 +13,9 @@
 ## Maintenance
 - `runPrivileged` escapes only `"` before putting the command into an AppleScript string, not `\`. Safe today (constant commands without backslashes), but a future command with `\` would change before it runs as root. Escape `\` first, then `"` (review 2026-12-22).
 
+## iPhone Backups
+- A device backup folder that is itself a symlink is skipped (not a directory by resourceValues). Finder does not create these; listing them would need care, since trashing the link frees no space (review 2026-12-22).
+
 ## Uninstall (rare cases)
 - Removing only the preferences file of an orphan hides its other folders from the next scan.
 - Two different apps with the same name can share one ~/Library folder.

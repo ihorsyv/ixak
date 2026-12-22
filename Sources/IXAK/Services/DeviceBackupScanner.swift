@@ -30,6 +30,9 @@ enum DeviceBackupScanResult {
     /// macOS refused to list the folder; it needs Full Disk Access.
     case noAccess
     case failed(String)
+    /// The backup folder is a link to a place that is not there now,
+    /// usually an external disk that is not connected.
+    case linkTargetMissing(String)
     case found([DeviceBackup])
 }
 
@@ -47,10 +50,19 @@ struct DeviceBackupScanner {
 
     func scan() -> DeviceBackupScanResult {
         let fm = FileManager.default
+        // The folder is often a link to an external disk to save space.
+        // Listing a link by URL does not follow it, so resolve it first;
+        // a link whose target is gone usually means the disk is unplugged.
+        var folder = root
+        if let target = try? fm.destinationOfSymbolicLink(atPath: root.path) {
+            let resolved = URL(fileURLWithPath: target, relativeTo: root.deletingLastPathComponent()).standardizedFileURL
+            guard fm.fileExists(atPath: resolved.path) else { return .linkTargetMissing(target) }
+            folder = resolved
+        }
         let entries: [URL]
         do {
             entries = try fm.contentsOfDirectory(
-                at: root,
+                at: folder,
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             )
@@ -127,6 +139,13 @@ struct DeviceBackupScanner {
             }
         }
         return impact
+    }
+
+    /// True when every listed backup folder is still on disk. A backup
+    /// removed elsewhere (Finder) after the scan would make the warnings in
+    /// the confirmation wrong, so the list must be rescanned first.
+    static func allStillPresent(_ backups: [DeviceBackup]) -> Bool {
+        backups.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) }
     }
 
     static func moveToTrash(_ backups: [DeviceBackup]) -> [URL: Error] {

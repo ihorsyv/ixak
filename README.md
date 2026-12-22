@@ -37,7 +37,7 @@ Works fully offline: the network is used only when you press "Check for Updates"
 To delete orphaned files inside other apps' sandbox containers (`~/Library/Containers/...`), IXAK needs Full Disk Access:
 System Settings → Privacy & Security → Full Disk Access. Without it those files simply will not be deleted.
 The iPhone Backups section needs the same access to read `~/Library/Application Support/MobileSync/Backup`; without it the section says so and offers to open the settings.
-Cleanup/Storage/Autostart only touch items the process can already access.
+Cleanup/Storage/Autostart only touch items the process can already access. Storage never looks inside iPhone backups (`~/Library/Application Support/MobileSync`): deleting one file there would break a backup, so backups are handled whole in their own section.
 
 ## Updates
 

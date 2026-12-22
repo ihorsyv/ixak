@@ -135,6 +135,39 @@ final class DeviceBackupScannerTests: XCTestCase {
         XCTAssertEqual(try impact(deleting: ["w1", "w2"]), .init(noneLeft: ["Pad"], latestGone: []))
     }
 
+    func testLinkToMissingPlaceIsReported() throws {
+        let link = root.appendingPathComponent("Backup")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/Volumes/IXAKTestNoSuchDisk/Backup")
+        guard case .linkTargetMissing(let target) = DeviceBackupScanner(root: link).scan() else {
+            return XCTFail("expected linkTargetMissing")
+        }
+        XCTAssertEqual(target, "/Volumes/IXAKTestNoSuchDisk/Backup")
+    }
+
+    func testBackupsBehindAWorkingLinkAreListed() throws {
+        let real = root.appendingPathComponent("External")
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        let saved = root
+        root = real
+        try makeBackup("A", device: "1")
+        root = saved
+        let link = root.appendingPathComponent("Backup")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: real.path)
+        guard case .found(let backups) = DeviceBackupScanner(root: link).scan() else {
+            return XCTFail("expected backups")
+        }
+        XCTAssertEqual(backups.map(\.url.lastPathComponent), ["A"])
+    }
+
+    func testAllStillPresent() throws {
+        try makeBackup("a", device: "1")
+        let gone = try makeBackup("b", device: "2")
+        let listed = try found()
+        XCTAssertTrue(DeviceBackupScanner.allStillPresent(listed))
+        try FileManager.default.removeItem(at: gone)
+        XCTAssertFalse(DeviceBackupScanner.allStillPresent(listed))
+    }
+
     func testNewestFirst() throws {
         try makeBackup("a", device: "1", day: 1)
         try makeBackup("b", device: "2", day: 9)

@@ -49,8 +49,17 @@ enum StorageScanner {
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else { return [] }
 
+        // iPhone backups are handled whole in their own section. With Full
+        // Disk Access the walk would otherwise list single files from inside
+        // a backup, and trashing one silently breaks that backup.
+        let mobileSync = DeviceBackupScanner.standard.root.deletingLastPathComponent().standardizedFileURL.path
+
         var results: [LargeFileItem] = []
         for case let url as URL in enumerator {
+            if url.standardizedFileURL.path == mobileSync {
+                enumerator.skipDescendants()
+                continue
+            }
             guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isDirectoryKey, .isPackageKey]) else { continue }
 
             if values.isDirectory == true {
