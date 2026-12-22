@@ -17,7 +17,7 @@
 - A device backup folder that is itself a symlink is skipped (not a directory by resourceValues). Finder does not create these; listing them would need care, since trashing the link frees no space (review 2026-12-22).
 
 ## Summary
-- Time Machine last-backup date comes from `Destinations[].SnapshotDates` in /Library/Preferences/com.apple.TimeMachine.plist. That layout was never checked against a Mac with Time Machine set up (the dev Mac has none): verify on one. If the key is absent or empty the row reads "date unknown" and never alarms, so a disk unplugged for months would not be flagged (review 2026-12-22).
+- Time Machine row (age of the last backup) was dropped in review: the layout of /Library/Preferences/com.apple.TimeMachine.plist (`Destinations[].SnapshotDates`) could not be checked, the dev Mac has no Time Machine, and any guess either says "not set up" wrongly or never flags an old backup. Bring it back only after reading the file on a Mac where Time Machine is set up; do not use `tmutil latestbackup`, it tries to mount the backup disk (review 2026-12-22).
 
 ## Uninstall (rare cases)
 - Removing only the preferences file of an orphan hides its other folders from the next scan.

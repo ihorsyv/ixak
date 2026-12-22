@@ -16,6 +16,7 @@ final class SummaryChecksTests: XCTestCase {
         let item = try XCTUnwrap(SummaryChecks.disk(free: 90 * gb, total: 1000 * gb, smart: "Verified"))
         XCTAssertEqual(item.status, .attention)
         XCTAssertEqual(item.section, .storage)
+        XCTAssertEqual(item.reasons, [.lowDiskSpace])
     }
 
     func testDiskAttentionBelowTwentyGigabytes() throws {
@@ -26,7 +27,7 @@ final class SummaryChecksTests: XCTestCase {
     func testDiskSmartProblemIsAttentionEvenWithSpace() throws {
         let item = try XCTUnwrap(SummaryChecks.disk(free: 100 * gb, total: 250 * gb, smart: "Failing"))
         XCTAssertEqual(item.status, .attention)
-        XCTAssertTrue(item.detail.en.contains("Failing"))
+        XCTAssertEqual(item.reasons, [.driveFailing])
     }
 
     func testOnlyKnownBadSmartValuesAreAProblem() throws {
@@ -55,6 +56,16 @@ final class SummaryChecksTests: XCTestCase {
         XCTAssertEqual(state("System Integrity Protection status: disabled.", "enabled", "disabled"), false)
         XCTAssertNil(state("System Integrity Protection status: unknown (Custom Configuration).\nKext Signing: enabled\nDebugging Restrictions: disabled", "enabled", "disabled"),
                      "a custom configuration mentions both words")
+    }
+
+    /// Phrasings printed by macOS 26.6 (on) and their documented off forms.
+    func testSwitchStateOnRealToolPhrasings() {
+        let state = SystemInfo.switchState
+        XCTAssertEqual(state("assessments enabled", "assessments enabled", "assessments disabled"), true)
+        XCTAssertEqual(state("assessments disabled", "assessments enabled", "assessments disabled"), false)
+        XCTAssertEqual(state("Firewall is enabled. (State = 1)", "is enabled", "is disabled"), true)
+        XCTAssertEqual(state("Firewall is disabled. (State = 0)", "is enabled", "is disabled"), false)
+        XCTAssertNil(state("Firewall is on", "is enabled", "is disabled"), "an unknown phrasing is unknown, not off")
     }
 
     // MARK: Battery
@@ -90,10 +101,9 @@ final class SummaryChecksTests: XCTestCase {
 
     func testBatteryReasonIsNamedHonestly() throws {
         let capacityOnly = try XCTUnwrap(SummaryChecks.battery(battery(health: .good, max: 3500)))
-        XCTAssertFalse(capacityOnly.detail.en.contains("macOS recommends"), "macOS rated it good")
-        XCTAssertTrue(capacityOnly.detail.en.contains("80%"))
+        XCTAssertEqual(capacityOnly.reasons, [.batteryBelowThreshold], "macOS rated it good, so it must not claim so")
         let rated = try XCTUnwrap(SummaryChecks.battery(battery(health: .serviceRecommended)))
-        XCTAssertTrue(rated.detail.en.contains("macOS recommends"))
+        XCTAssertEqual(rated.reasons, [.batteryRatedByMacOS])
     }
 
     // MARK: Security
@@ -101,20 +111,19 @@ final class SummaryChecksTests: XCTestCase {
     func testSecurityOk() throws {
         let item = try XCTUnwrap(SummaryChecks.security(.init(sip: true, fileVault: true, gatekeeper: true, firewall: false)))
         XCTAssertEqual(item.status, .ok, "an off firewall is only mentioned")
-        XCTAssertTrue(item.detail.en.contains("firewall"))
+        XCTAssertEqual(item.reasons, [.firewallOff])
     }
 
     func testSecurityNamesWhatIsOff() throws {
         let item = try XCTUnwrap(SummaryChecks.security(.init(sip: true, fileVault: false, gatekeeper: true, firewall: true)))
         XCTAssertEqual(item.status, .attention)
-        XCTAssertTrue(item.detail.en.contains("FileVault"))
-        XCTAssertFalse(item.detail.en.contains("SIP"))
+        XCTAssertEqual(item.reasons, [.protectionOff(["FileVault"])])
     }
 
     func testSecurityUnknownIsNotTreatedAsOff() throws {
         let item = try XCTUnwrap(SummaryChecks.security(.init(sip: true, fileVault: nil, gatekeeper: true, firewall: nil)))
         XCTAssertEqual(item.status, .ok)
-        XCTAssertTrue(item.detail.en.contains("Could not check"))
+        XCTAssertEqual(item.reasons, [.protectionUnchecked(["FileVault"])])
     }
 
     func testSecurityAllUnknownIsLeftOut() {
@@ -138,38 +147,7 @@ final class SummaryChecksTests: XCTestCase {
         let heavy = try XCTUnwrap(SummaryChecks.deviceBackups(.found([backup("a", bytes: 12 * gb), backup("b", bytes: 12 * gb)])))
         XCTAssertEqual(heavy.status, .attention)
         XCTAssertEqual(heavy.section, .deviceBackups)
-    }
-
-    // MARK: Time Machine
-
-    func testTimeMachineRules() {
-        let now = Date()
-        let day: TimeInterval = 86_400
-        XCTAssertEqual(SummaryChecks.timeMachine(.notConfigured, now: now).status, .info)
-        XCTAssertEqual(SummaryChecks.timeMachine(.configured(lastBackup: nil), now: now).status, .info)
-        XCTAssertEqual(SummaryChecks.timeMachine(.configured(lastBackup: now.addingTimeInterval(-3 * day)), now: now).status, .ok)
-        XCTAssertEqual(SummaryChecks.timeMachine(.configured(lastBackup: now.addingTimeInterval(-20 * day)), now: now).status, .attention)
-    }
-
-    func testReadTimeMachinePlist() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("IXAKSummary-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        func write(_ plist: [String: Any], _ name: String) throws -> URL {
-            let url = dir.appendingPathComponent(name)
-            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
-            return url
-        }
-        let older = Date(timeIntervalSince1970: 1_000_000)
-        let newer = Date(timeIntervalSince1970: 2_000_000)
-
-        XCTAssertEqual(SummaryChecks.readTimeMachine(plistURL: dir.appendingPathComponent("absent.plist")), .notConfigured)
-        XCTAssertEqual(SummaryChecks.readTimeMachine(plistURL: try write(["PreferencesVersion": 6], "bare.plist")), .notConfigured)
-        XCTAssertEqual(SummaryChecks.readTimeMachine(plistURL: try write(["Destinations": [[String: Any]]()], "empty.plist")), .notConfigured)
-        let configured = try write(["Destinations": [["SnapshotDates": [older, newer]], ["SnapshotDates": [older]]]], "tm.plist")
-        XCTAssertEqual(SummaryChecks.readTimeMachine(plistURL: configured), .configured(lastBackup: newer))
-        let noDates = try write(["Destinations": [["DestinationID": "x"]]], "nodates.plist")
-        XCTAssertEqual(SummaryChecks.readTimeMachine(plistURL: noDates), .configured(lastBackup: nil))
+        XCTAssertEqual(heavy.reasons, [.backupsHeavy])
     }
 
     // MARK: Order

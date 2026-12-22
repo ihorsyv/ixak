@@ -49,8 +49,9 @@ struct SummaryView: View {
             }
             .padding()
         }
-        // On every return, so a fixed problem disappears; at most every 10 s
-        // because the iPhone-backup check walks every backup file.
+        // On every return, so a fixed problem disappears; at most once a
+        // minute because the iPhone-backup check walks every backup file.
+        // Opening a row to fix something forces a check on return.
         .onSectionVisible { checkIfStale() }
     }
 
@@ -65,13 +66,16 @@ struct SummaryView: View {
                 )
                 .font(.title2.bold())
                 .foregroundStyle(.orange)
+            } else if items.contains(where: { $0.status == .info }) {
+                BilingualLabel(en: "No problems in what could be checked", ru: "Проблем не найдено в том, что удалось проверить")
+                    .font(.title2.bold())
             } else {
                 BilingualLabel(en: "No obvious problems found", ru: "Явных проблем не найдено")
                     .font(.title2.bold())
             }
             BilingualLabel(
-                en: "Only what can be read without an administrator password: disk, battery, system protection, iPhone backups, Time Machine. This is not a full diagnosis.",
-                ru: "Только то, что читается без пароля администратора: диск, батарея, защита системы, копии iPhone, Time Machine. Это не полная диагностика."
+                en: "Only what can be read without an administrator password: disk, battery, system protection, iPhone backups. This is not a full diagnosis.",
+                ru: "Только то, что читается без пароля администратора: диск, батарея, защита системы, копии iPhone. Это не полная диагностика."
             )
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -98,7 +102,11 @@ struct SummaryView: View {
         .contentShape(Rectangle())
 
         if let section = item.section {
-            Button { open(section) } label: { content }
+            Button {
+                // The user is about to change something: re-check on return.
+                checkedAt = nil
+                open(section)
+            } label: { content }
                 .buttonStyle(.plain)
         } else {
             content
@@ -116,7 +124,7 @@ struct SummaryView: View {
 
     private func checkIfStale() {
         if isLoading { return }
-        if let checkedAt, Date().timeIntervalSince(checkedAt) < 10 { return }
+        if let checkedAt, Date().timeIntervalSince(checkedAt) < 60 { return }
         check()
     }
 

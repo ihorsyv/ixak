@@ -8,6 +8,18 @@ enum SummaryStatus: Equatable {
     case info
 }
 
+/// Why a row says what it says. Tests assert on these, not on wording.
+enum SummaryReason: Equatable {
+    case lowDiskSpace
+    case driveFailing
+    case batteryRatedByMacOS
+    case batteryBelowThreshold
+    case protectionOff([String])
+    case protectionUnchecked([String])
+    case firewallOff
+    case backupsHeavy
+}
+
 struct SummaryItem: Identifiable {
     let id: String
     let status: SummaryStatus
@@ -15,13 +27,7 @@ struct SummaryItem: Identifiable {
     let detail: BilingualText
     /// Section that lets the user act on this row, if there is one.
     let section: AppSection?
-}
-
-/// Time Machine as far as the preferences file tells.
-enum TimeMachineState: Equatable {
-    case notConfigured
-    /// `lastBackup` is nil when the file has no snapshot dates.
-    case configured(lastBackup: Date?)
+    var reasons: [SummaryReason] = []
 }
 
 /// Turns raw readings into the rows of the Summary screen. Pure functions,
@@ -36,7 +42,6 @@ enum SummaryChecks {
     static let lowDiskBytes: Int64 = 20_000_000_000
     static let worrisomeBatteryPercent = 80.0
     static let backupsHeavyBytes: Int64 = 20_000_000_000
-    static let timeMachineStaleDays = 14
 
     private static func size(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()
@@ -78,7 +83,8 @@ enum SummaryChecks {
         return SummaryItem(
             id: "disk", status: status, title: title,
             detail: BilingualText(en: en.joined(separator: " "), ru: ru.joined(separator: " ")),
-            section: lowSpace ? .storage : .thisMac
+            section: lowSpace ? .storage : .thisMac,
+            reasons: (lowSpace ? [.lowDiskSpace] : []) + (smartTrouble ? [.driveFailing] : [])
         )
     }
 
@@ -116,7 +122,8 @@ enum SummaryChecks {
         return SummaryItem(
             id: "battery", status: (badHealth || worn) ? .attention : .ok, title: title,
             detail: BilingualText(en: enSentences.joined(separator: " "), ru: ruSentences.joined(separator: " ")),
-            section: .battery
+            section: .battery,
+            reasons: badHealth ? [.batteryRatedByMacOS] : (worn ? [.batteryBelowThreshold] : [])
         )
     }
 
@@ -153,7 +160,10 @@ enum SummaryChecks {
         }
         return SummaryItem(
             id: "security", status: off.isEmpty ? .ok : .attention, title: title,
-            detail: BilingualText(en: en, ru: ru), section: .thisMac
+            detail: BilingualText(en: en, ru: ru), section: .thisMac,
+            reasons: (off.isEmpty ? [] : [.protectionOff(off)])
+                + (unknown.isEmpty ? [] : [.protectionUnchecked(unknown)])
+                + (status.firewall == false ? [.firewallOff] : [])
         )
     }
 
@@ -197,62 +207,10 @@ enum SummaryChecks {
                     en: "\(backups.count) on this Mac, \(size(total)) in total." + (heavy ? " Old ones can be removed." : ""),
                     ru: "На этом Mac: \(backups.count), всего \(size(total))." + (heavy ? " Старые можно удалить." : "")
                 ),
-                section: .deviceBackups
+                section: .deviceBackups,
+                reasons: heavy ? [.backupsHeavy] : []
             )
         }
-    }
-
-    // MARK: Time Machine
-
-    static func timeMachine(_ state: TimeMachineState, now: Date = Date()) -> SummaryItem {
-        let title = BilingualText(en: "Time Machine", ru: "Time Machine")
-        switch state {
-        case .notConfigured:
-            return SummaryItem(
-                id: "timemachine", status: .info, title: title,
-                detail: BilingualText(
-                    en: "Not set up. If you back up this Mac another way, that is fine.",
-                    ru: "Не настроен. Если вы делаете копии этого Mac другим способом, это нормально."
-                ),
-                section: nil
-            )
-        case .configured(let last):
-            guard let last else {
-                return SummaryItem(
-                    id: "timemachine", status: .info, title: title,
-                    detail: BilingualText(
-                        en: "Set up; the date of the last backup could not be read.",
-                        ru: "Настроен; дату последней копии определить не удалось."
-                    ),
-                    section: nil
-                )
-            }
-            let days = max(0, Calendar.current.dateComponents([.day], from: last, to: now).day ?? 0)
-            let stale = days >= timeMachineStaleDays
-            return SummaryItem(
-                id: "timemachine", status: stale ? .attention : .ok, title: title,
-                detail: BilingualText(
-                    en: days == 0 ? "Last backup today." : "Last backup \(days) days ago." + (stale ? " Connect the backup disk." : ""),
-                    ru: days == 0 ? "Последняя копия сегодня." : "Последняя копия \(days) дн. назад." + (stale ? " Подключите диск с копиями." : "")
-                ),
-                section: nil
-            )
-        }
-    }
-
-    /// Reads /Library/Preferences/com.apple.TimeMachine.plist (readable
-    /// without admin rights). `tmutil latestbackup` is not used: it tries to
-    /// mount the backup disk. The format of `Destinations`/`SnapshotDates`
-    /// could not be checked against a configured Mac when this was written;
-    /// anything unexpected reads as "date unknown", never as an alarm.
-    static func readTimeMachine(plistURL: URL = URL(fileURLWithPath: "/Library/Preferences/com.apple.TimeMachine.plist")) -> TimeMachineState {
-        guard let data = try? Data(contentsOf: plistURL),
-              let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
-              let destinations = plist["Destinations"] as? [[String: Any]],
-              !destinations.isEmpty
-        else { return .notConfigured }
-        let dates = destinations.flatMap { ($0["SnapshotDates"] as? [Date]) ?? [] }
-        return .configured(lastBackup: dates.max())
     }
 
     // MARK: Whole screen
@@ -285,7 +243,6 @@ enum SummaryProbe {
             SummaryChecks.battery(BatteryInfo.read()),
             SummaryChecks.security(SystemInfo.loadSecurity()),
             SummaryChecks.deviceBackups(DeviceBackupScanner.standard.scan()),
-            SummaryChecks.timeMachine(SummaryChecks.readTimeMachine()),
         ]
         return SummaryChecks.ordered(items.compactMap { $0 })
     }
