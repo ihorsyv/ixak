@@ -167,4 +167,23 @@ final class SummaryChecksTests: XCTestCase {
         let ordered = SummaryChecks.ordered([item("a", .info), item("b", .ok), item("c", .attention), item("d", .ok), item("e", .attention)])
         XCTAssertEqual(ordered.map(\.id), ["c", "e", "b", "d", "a"])
     }
+
+    func testPercentRuleDoesNotFlagBigDisks() {
+        // 8% of 4 TB is 320 GB free: plenty.
+        let big = SummaryChecks.disk(free: 320 * gb, total: 4000 * gb, smart: nil)
+        XCTAssertEqual(big?.reasons, [])
+        // 8% of 500 GB is 40 GB free: the percentage rule still applies.
+        let small = SummaryChecks.disk(free: 40 * gb, total: 500 * gb, smart: nil)
+        XCTAssertEqual(small?.reasons, [.lowDiskSpace])
+    }
+
+    func testDiskThresholdBoundaries() {
+        // The 20 GB rule on its own (20 GB of 100 GB is 20%, so no percent rule).
+        XCTAssertEqual(SummaryChecks.disk(free: 20 * gb, total: 100 * gb, smart: nil)?.reasons, [])
+        XCTAssertEqual(SummaryChecks.disk(free: 20 * gb - 1, total: 100 * gb, smart: nil)?.reasons, [.lowDiskSpace])
+        // The percent rule: 99 GB of 1 TB is 9.9% and under the 100 GB cap;
+        // at 100 GB free it no longer applies.
+        XCTAssertEqual(SummaryChecks.disk(free: 99 * gb, total: 1000 * gb, smart: nil)?.reasons, [.lowDiskSpace])
+        XCTAssertEqual(SummaryChecks.disk(free: 100 * gb, total: 1001 * gb, smart: nil)?.reasons, [])
+    }
 }

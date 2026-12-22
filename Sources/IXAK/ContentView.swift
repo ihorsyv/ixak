@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The app's sections, in display order.
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case summary, thisMac, diagnostics, battery, cleanup, storage, deviceBackups, uninstall, autostart, maintenance, about
+    case summary, thisMac, diagnostics, battery, cleanup, storage, deviceBackups, uninstall, autostart, permissions, maintenance, about
     var id: Self { self }
 
     func title(for language: AppLanguage) -> String {
@@ -25,6 +25,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case (.uninstall, .ru): "Удаление"
         case (.autostart, .en): "Autostart"
         case (.autostart, .ru): "Автозапуск"
+        case (.permissions, .en): "Permissions"
+        case (.permissions, .ru): "Разрешения"
         case (.maintenance, .en): "Maintenance"
         case (.maintenance, .ru): "Обслуживание"
         case (.about, .en): "About"
@@ -43,6 +45,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .deviceBackups: "iphone"
         case .uninstall: "app.badge.checkmark"
         case .autostart: "power"
+        case .permissions: "hand.raised"
         case .maintenance: "wrench.and.screwdriver"
         case .about: "info.circle"
         }
@@ -168,6 +171,7 @@ struct ContentView: View {
         case .cleanup: CleanupView()
         case .storage: StorageView()
         case .deviceBackups: DeviceBackupsView()
+        case .permissions: PermissionsView()
         case .uninstall: UninstallView()
         case .autostart: AutostartView()
         case .maintenance: MaintenanceView()
