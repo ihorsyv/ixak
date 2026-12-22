@@ -89,7 +89,6 @@ struct AutostartView: View {
             let result = await Task.detached { AutostartScanner.scan() }.value
             await MainActor.run {
                 items = result
-                isScanning = false
             }
             let urls = result.map(\.url)
             let signatures = await Task.detached {
@@ -99,6 +98,7 @@ struct AutostartView: View {
                 for index in items.indices {
                     items[index].signature = signatures[items[index].url]
                 }
+                isScanning = false
             }
         }
     }
@@ -134,8 +134,11 @@ struct SignatureBadge {
             text = BilingualText(en: "Signed by Apple", ru: "Подпись Apple")
             needsAttention = false
         case .developer(let name):
-            let who = name ?? "?"
-            text = BilingualText(en: "Signed: \(who)", ru: "Подписано: \(who)")
+            if let name {
+                text = BilingualText(en: "Signed: \(name)", ru: "Подписано: \(name)")
+            } else {
+                text = BilingualText(en: "Signed by a developer", ru: "Подписано разработчиком")
+            }
             needsAttention = false
         case .adHoc:
             text = BilingualText(en: "Signed without a developer certificate", ru: "Подпись без сертификата разработчика")
@@ -152,6 +155,12 @@ struct SignatureBadge {
         case .noProgram:
             text = BilingualText(en: "The plist names no program", ru: "В plist не указана программа")
             needsAttention = false
+        case .script:
+            text = BilingualText(en: "Runs a script; the script is not checked", ru: "Запускает скрипт, сам скрипт не проверяется")
+            needsAttention = false
+        case .foreignCertificate:
+            text = BilingualText(en: "Signed with a certificate not issued by Apple", ru: "Подпись сертификатом не от Apple")
+            needsAttention = true
         case .unknown:
             return nil
         }

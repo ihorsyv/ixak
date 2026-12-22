@@ -19,6 +19,11 @@ enum SignatureKind: Equatable {
     case unsigned
     /// A signature exists but does not match the file any more.
     case invalid
+    /// The program is a script or an interpreter running one; the script
+    /// itself is not checked, so nothing is claimed about what runs.
+    case script
+    /// Signed, but the certificate does not chain to Apple.
+    case foreignCertificate
     /// The check itself failed; nothing is claimed.
     case unknown
 }
@@ -32,11 +37,25 @@ enum AutostartSignature {
         return nil
     }
 
+    private static let interpreters: Set<String> = [
+        "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env", "osascript",
+        "perl", "ruby", "node", "php", "open", "python", "python2", "python3", "swift",
+    ]
+
+    static func isInterpreter(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return interpreters.contains(name) || name.hasPrefix("python")
+    }
+
     static func check(plistAt url: URL) -> SignatureKind {
         guard let data = try? Data(contentsOf: url),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return .unknown }
-        guard let path = executablePath(in: plist) else { return .noProgram }
+        guard let path = executablePath(in: plist) else {
+            // A bundle-relative program is not resolved here: claim nothing.
+            return plist["BundleProgram"] != nil ? .unknown : .noProgram
+        }
+        if isInterpreter(path) { return .script }
         return check(executableAt: path)
     }
 
@@ -50,7 +69,7 @@ enum AutostartSignature {
               let code = staticCode else { return .unknown }
 
         let validity = SecStaticCodeCheckValidity(code, [], nil)
-        if validity == errSecCSUnsigned { return .unsigned }
+        if validity == errSecCSUnsigned { return startsWithShebang(path) ? .script : .unsigned }
         if validity != errSecSuccess {
             // Expired certificates and similar are not tampering; only a
             // broken seal is reported as invalid, everything else as unknown.
@@ -65,6 +84,9 @@ enum AutostartSignature {
         if flags & SecCodeSignatureFlags.adhoc.rawValue != 0 { return .adHoc }
 
         if satisfies(code, "anchor apple") { return .apple }
+
+        // The name inside a certificate is free text unless Apple issued it.
+        guard satisfies(code, "anchor apple generic") else { return .foreignCertificate }
 
         var name: String?
         if let certs = info[kSecCodeInfoCertificates as String] as? [SecCertificate], let leaf = certs.first {
@@ -82,6 +104,12 @@ enum AutostartSignature {
             name = String(name[..<open.lowerBound])
         }
         return name
+    }
+
+    private static func startsWithShebang(_ path: String) -> Bool {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 2)) == Data("#!".utf8)
     }
 
     private static func isBrokenSeal(_ status: OSStatus) -> Bool {
