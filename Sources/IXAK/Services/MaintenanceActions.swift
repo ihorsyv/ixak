@@ -1,44 +1,94 @@
 import Foundation
 
 struct MaintenanceAction: Identifiable {
-    let id = UUID()
+    let id: String
     let title: BilingualText
-    let description: BilingualText
-    let run: () throws -> BilingualText
+    /// The symptom this command fixes, so the user can tell whether it applies.
+    let whenToUse: BilingualText
+    /// What the user should expect once the command has finished.
+    let afterRun: BilingualText
+    /// Shown up front: the command goes through the macOS admin-password prompt.
+    let needsAdmin: Bool
+    /// Returns the command's raw output (possibly empty), shown only under "Details".
+    let run: () throws -> String
+}
+
+enum MaintenanceError: LocalizedError {
+    /// The user dismissed the admin-password prompt.
+    case cancelled
+    case failed(output: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .cancelled: "Cancelled"
+        case .failed(let output): output.isEmpty ? "Command failed" : output
+        }
+    }
 }
 
 /// One-shot system maintenance commands - no scheduling, no background
 /// timer, nothing runs until the user taps its button, same as every other
 /// action in IXAK.
+///
+/// "Purge inactive memory" was removed on purpose: on current macOS memory
+/// is managed by the system and `purge` gives no lasting effect, so the
+/// button promised a speed-up it could not deliver.
 enum MaintenanceActions {
     static let all: [MaintenanceAction] = [
         MaintenanceAction(
+            id: "spotlight",
             title: BilingualText(en: "Rebuild Spotlight Index", ru: "Пересоздать индекс Spotlight"),
-            description: BilingualText(en: "Fixes broken search results by forcing a full re-index.", ru: "Чинит поиск, запуская полную переиндексацию."),
+            whenToUse: BilingualText(
+                en: "Spotlight or Finder search does not find files that are definitely there.",
+                ru: "Поиск Spotlight или Finder не находит файлы, которые точно есть."
+            ),
+            afterRun: BilingualText(
+                en: "Spotlight is re-indexing the disk in the background. This can take up to a couple of hours; search results are incomplete until it finishes.",
+                ru: "Spotlight переиндексирует диск в фоне. Это может занять до пары часов, пока не закончит, поиск будет неполным."
+            ),
+            needsAdmin: true,
             run: { try runPrivileged("mdutil -E /") }
         ),
         MaintenanceAction(
+            id: "dns",
             title: BilingualText(en: "Flush DNS Cache", ru: "Сбросить кэш DNS"),
-            description: BilingualText(en: "Clears cached DNS lookups - helps after network/VPN changes.", ru: "Очищает кэш DNS-запросов - помогает после смены сети/VPN."),
+            whenToUse: BilingualText(
+                en: "Sites stop opening after switching networks or VPN, while other devices open them fine.",
+                ru: "Сайты перестали открываться после смены сети или VPN, хотя на других устройствах открываются."
+            ),
+            afterRun: BilingualText(
+                en: "The DNS cache is cleared. Reload the page in your browser.",
+                ru: "Кэш DNS очищен. Перезагрузите страницу в браузере."
+            ),
+            needsAdmin: true,
             run: { try runPrivileged("dscacheutil -flushcache; killall -HUP mDNSResponder") }
         ),
         MaintenanceAction(
-            title: BilingualText(en: "Purge Inactive Memory", ru: "Освободить неактивную память"),
-            description: BilingualText(en: "Forces macOS to release cached (inactive) RAM back to free memory.", ru: "Заставляет macOS освободить кэшированную (неактивную) память."),
-            run: { try runPrivileged("purge") }
-        ),
-        MaintenanceAction(
+            id: "fonts",
             title: BilingualText(en: "Rebuild Font Cache", ru: "Пересоздать кэш шрифтов"),
-            description: BilingualText(en: "Clears and restarts the font-matching service - fixes garbled or missing fonts.", ru: "Очищает и перезапускает сервис подбора шрифтов."),
+            whenToUse: BilingualText(
+                en: "Text shows in the wrong font, letters are garbled, or installed fonts are missing from menus.",
+                ru: "Текст отображается не тем шрифтом, буквы искажены или установленные шрифты пропали из меню."
+            ),
+            afterRun: BilingualText(
+                en: "The font cache is cleared. Quit and reopen the apps that had font problems; if that does not help, restart the Mac.",
+                ru: "Кэш шрифтов очищен. Закройте и снова откройте программы, где были проблемы со шрифтами. Если не помогло, перезагрузите Mac."
+            ),
+            needsAdmin: false,
             run: {
-                _ = try run("/usr/bin/atsutil", ["databases", "-removeUser"])
-                _ = try run("/usr/bin/atsutil", ["server", "-shutdown"])
-                _ = try run("/usr/bin/atsutil", ["server", "-ping"])
-                return BilingualText(en: "Done", ru: "Готово")
+                let outputs = try [
+                    run("/usr/bin/atsutil", ["databases", "-removeUser"]),
+                    run("/usr/bin/atsutil", ["server", "-shutdown"]),
+                    run("/usr/bin/atsutil", ["server", "-ping"]),
+                ]
+                return outputs.joined(separator: "\n")
             }
         ),
     ]
 
+    /// Runs a command and returns its output with surrounding whitespace
+    /// trimmed, so an empty result really is empty: osascript, for one,
+    /// prints a lone newline when the shell command printed nothing.
     @discardableResult
     private static func run(_ executable: String, _ arguments: [String]) throws -> String {
         let process = Process()
@@ -53,13 +103,9 @@ enum MaintenanceActions {
         // would deadlock both sides.
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        let output = String(data: data, encoding: .utf8) ?? ""
+        let output = (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard process.terminationStatus == 0 else {
-            throw NSError(
-                domain: "IXAK.Maintenance",
-                code: Int(process.terminationStatus),
-                userInfo: [NSLocalizedDescriptionKey: output.isEmpty ? "Command failed" : output]
-            )
+            throw MaintenanceError.failed(output: output)
         }
         return output
     }
@@ -67,23 +113,14 @@ enum MaintenanceActions {
     /// Routes the command through the standard macOS admin-password prompt
     /// (osascript's "with administrator privileges") rather than IXAK
     /// itself running with elevated rights.
-    private static func runPrivileged(_ shellCommand: String) throws -> BilingualText {
+    private static func runPrivileged(_ shellCommand: String) throws -> String {
         let escaped = shellCommand.replacingOccurrences(of: "\"", with: "\\\"")
         let script = "do shell script \"\(escaped)\" with administrator privileges"
         do {
-            let output = try run("/usr/bin/osascript", ["-e", script])
-            guard !output.isEmpty else { return BilingualText(en: "Done", ru: "Готово") }
-            // Raw command output - not IXAK's own text, so there's no Russian
-            // translation to give it; shown as-is on both lines.
-            return BilingualText(en: output, ru: output)
-        } catch {
-            // AppleScript's own error text ("0:99: execution error: ... (-128)")
-            // is too raw to show as-is; -128 specifically means the user
-            // dismissed the password prompt.
-            if (error as NSError).localizedDescription.contains("-128") {
-                throw NSError(domain: "IXAK.Maintenance", code: -128, userInfo: [NSLocalizedDescriptionKey: "Cancelled"])
-            }
-            throw error
+            return try run("/usr/bin/osascript", ["-e", script])
+        } catch MaintenanceError.failed(let output) where output.contains("(-128)") {
+            // -128 is AppleScript's "user cancelled": the password prompt was dismissed.
+            throw MaintenanceError.cancelled
         }
     }
 }

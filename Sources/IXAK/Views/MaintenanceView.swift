@@ -1,34 +1,31 @@
 import SwiftUI
 
 struct MaintenanceView: View {
-    @State private var isRunning: UUID?
-    @State private var results: [UUID: BilingualText] = [:]
+    @State private var running: String?
+    @State private var outcomes: [String: Outcome] = [:]
+
+    enum Outcome {
+        case success(at: Date, output: String)
+        case cancelled
+        case failure(output: String)
+    }
 
     var body: some View {
         Form {
+            Section {
+                BilingualLabel(
+                    en: "Run a command only when you have the problem it describes. None of them speed up a Mac that works normally.",
+                    ru: "Запускайте команду, только если у вас именно та проблема, что описана. Исправно работающий Mac они не ускоряют."
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
             ForEach(MaintenanceActions.all) { action in
                 Section {
-                    BilingualLabel(action.description)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Button {
-                        run(action)
-                    } label: {
-                        BilingualLabel(en: "Run", ru: "Запустить")
+                    row(action)
+                    if let outcome = outcomes[action.id] {
+                        outcomeView(outcome, action: action)
                     }
-                    .disabled(isRunning != nil)
-                    if isRunning == action.id {
-                        ProgressView()
-                    }
-                    if let result = results[action.id] {
-                        BilingualLabel(result)
-                            .bold()
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.tertiary.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
-                    }
-                } header: {
-                    BilingualLabel(action.title)
                 }
             }
         }
@@ -36,22 +33,106 @@ struct MaintenanceView: View {
         .padding()
     }
 
+    private func row(_ action: MaintenanceAction) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                BilingualLabel(action.title).font(.headline)
+                BilingualLabel(action.whenToUse)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if action.needsAdmin {
+                    HStack(spacing: 4) {
+                        Image(systemName: "lock")
+                        BilingualLabel(en: "Asks for the administrator password", ru: "Попросит пароль администратора")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if running == action.id {
+                ProgressView().controlSize(.small)
+            } else {
+                Button {
+                    run(action)
+                } label: {
+                    BilingualLabel(en: "Run", ru: "Запустить")
+                }
+                .disabled(running != nil)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func outcomeView(_ outcome: Outcome, action: MaintenanceAction) -> some View {
+        switch outcome {
+        case .success(let date, let output):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    BilingualLabel(
+                        en: "Done at \(time(date)). \(action.afterRun.en)",
+                        ru: "Готово в \(time(date)). \(action.afterRun.ru)"
+                    )
+                }
+                details(output)
+            }
+        case .cancelled:
+            HStack(spacing: 6) {
+                Image(systemName: "xmark.circle").foregroundStyle(.secondary)
+                BilingualLabel(en: "Not run: the password prompt was closed.", ru: "Не запущено: окно пароля закрыто.")
+            }
+        case .failure(let output):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    BilingualLabel(en: "The command failed. Nothing else was changed.", ru: "Команда не выполнилась. Больше ничего не изменено.")
+                }
+                details(output)
+            }
+        }
+    }
+
+    /// The command's own output: technical, English only, so it stays out of
+    /// sight unless asked for.
+    @ViewBuilder
+    private func details(_ output: String) -> some View {
+        if !output.isEmpty {
+            DisclosureGroup {
+                Text(output)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                BilingualLabel(en: "Command output", ru: "Вывод команды")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func time(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
     private func run(_ action: MaintenanceAction) {
-        isRunning = action.id
-        results[action.id] = nil
+        running = action.id
+        outcomes[action.id] = nil
         Task {
+            let outcome: Outcome
             do {
                 let output = try await Task.detached { try action.run() }.value
-                await MainActor.run {
-                    results[action.id] = output
-                    isRunning = nil
-                }
+                outcome = .success(at: Date(), output: output)
+            } catch MaintenanceError.cancelled {
+                outcome = .cancelled
+            } catch MaintenanceError.failed(let output) {
+                outcome = .failure(output: output)
             } catch {
-                await MainActor.run {
-                    let message = error.localizedDescription
-                    results[action.id] = BilingualText(en: message, ru: message)
-                    isRunning = nil
-                }
+                outcome = .failure(output: error.localizedDescription)
+            }
+            await MainActor.run {
+                outcomes[action.id] = outcome
+                running = nil
             }
         }
     }
