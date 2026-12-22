@@ -19,7 +19,7 @@ struct ItemGroup: Identifiable {
 }
 
 enum Category: String, CaseIterable, Identifiable {
-    case duplicates, similar, screenshots, screenRecordings, largeVideos
+    case duplicates, similar, screenshots, documents, screenRecordings, largeVideos
     var id: String { rawValue }
 
     var title: String {
@@ -28,6 +28,7 @@ enum Category: String, CaseIterable, Identifiable {
         case .similar: "Похожие серии"
         case .screenshots: "Скриншоты"
         case .screenRecordings: "Записи экрана"
+        case .documents: "Документы и чеки"
         case .largeVideos: "Большие видео"
         }
     }
@@ -37,6 +38,7 @@ enum Category: String, CaseIterable, Identifiable {
         case .similar: "square.on.square"
         case .screenshots: "iphone"
         case .screenRecordings: "record.circle"
+        case .documents: "doc.text.viewfinder"
         case .largeVideos: "video"
         }
     }
@@ -52,6 +54,7 @@ struct ScanResult {
     var duplicates: [ItemGroup] = []   // практически одинаковые кадры, в любое время
     var similar: [ItemGroup] = []      // серии: похожие кадры в пределах 5 минут
     var screenshots: [Item] = []
+    var documents: [Item] = []   // снимки бумаг, чеков, записок; по виду кадра, бывают ошибки
     var screenRecordings: [Item] = []   // любого размера, в «Больших видео» не повторяются
     var largeVideos: [Item] = []
     var unknownSizeVideos = 0
@@ -75,6 +78,7 @@ struct ScanResult {
         case .duplicates: return duplicates
         case .similar: return similar
         case .screenshots: return screenshots.isEmpty ? [] : [ItemGroup(id: 0, items: screenshots)]
+        case .documents: return documents.isEmpty ? [] : [ItemGroup(id: 0, items: documents)]
         case .screenRecordings: return screenRecordings.isEmpty ? [] : [ItemGroup(id: 0, items: screenRecordings)]
         case .largeVideos: return largeVideos.isEmpty ? [] : [ItemGroup(id: 0, items: largeVideos)]
         }
@@ -82,8 +86,10 @@ struct ScanResult {
 
     /// Кандидаты на удаление, верхняя граница.
     private func candidates(for c: Category) -> [Item] {
+        // Документы находит классификатор, среди них бывают нужные бумаги: в «можно освободить» их не считаем.
+        if c == .documents { return [] }
         // Группы: как кнопка «Отметить все, кроме первого» (только личные файлы).
-        groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst().filter { !$0.shared }) : g.items }
+        return groups(for: c).flatMap { g in c.isGrouped ? Array(g.items.dropFirst().filter { !$0.shared }) : g.items }
     }
     func saving(for c: Category) -> Saving {
         candidates(for: c).reduce(into: Saving()) { $0.total += $1.bytes; $0.local += $1.freed }
@@ -105,7 +111,7 @@ struct ScanResult {
     }
 
     var allIDs: Set<String> {
-        Set(screenshots.map(\.id) + screenRecordings.map(\.id) + largeVideos.map(\.id)
+        Set(screenshots.map(\.id) + documents.map(\.id) + screenRecordings.map(\.id) + largeVideos.map(\.id)
             + duplicates.flatMap { $0.items.map(\.id) } + similar.flatMap { $0.items.map(\.id) })
     }
 
@@ -113,6 +119,7 @@ struct ScanResult {
     mutating func remove(ids: Set<String>) {
         screenshots.removeAll { ids.contains($0.id) }
         screenRecordings.removeAll { ids.contains($0.id) }
+        documents.removeAll { ids.contains($0.id) }
         largeVideos.removeAll { ids.contains($0.id) }
         duplicates = Self.removing(ids, from: duplicates)
         similar = Self.removing(ids, from: similar)
