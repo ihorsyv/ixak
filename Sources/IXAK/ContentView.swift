@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The app's sections, in display order.
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case thisMac, diagnostics, battery, cleanup, storage, uninstall, autostart, maintenance, about
+    case thisMac, diagnostics, battery, cleanup, storage, deviceBackups, uninstall, autostart, maintenance, about
     var id: Self { self }
 
     func title(for language: AppLanguage) -> String {
@@ -17,6 +17,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case (.cleanup, .ru): "Чистка"
         case (.storage, .en): "Storage"
         case (.storage, .ru): "Хранилище"
+        case (.deviceBackups, .en): "iPhone Backups"
+        case (.deviceBackups, .ru): "Копии iPhone"
         case (.uninstall, .en): "Uninstall"
         case (.uninstall, .ru): "Удаление"
         case (.autostart, .en): "Autostart"
@@ -35,6 +37,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .battery: "battery.100"
         case .cleanup: "trash"
         case .storage: "internaldrive"
+        case .deviceBackups: "iphone"
         case .uninstall: "app.badge.checkmark"
         case .autostart: "power"
         case .maintenance: "wrench.and.screwdriver"
@@ -92,7 +95,7 @@ struct ContentView: View {
     /// every section's scan, then kept alive.
     @State private var opened: Set<AppSection> = [.thisMac]
 
-    /// Nine sections don't fit as top tabs once macOS 26 moves tabs into
+    /// Ten sections don't fit as top tabs once macOS 26 moves tabs into
     /// the toolbar (Liquid Glass, any build made with the macOS 26 SDK) -
     /// they collapse into a ">>" overflow menu. A sidebar fits any number
     /// of sections on every supported macOS version.
@@ -160,6 +163,7 @@ struct ContentView: View {
         case .battery: BatteryView()
         case .cleanup: CleanupView()
         case .storage: StorageView()
+        case .deviceBackups: DeviceBackupsView()
         case .uninstall: UninstallView()
         case .autostart: AutostartView()
         case .maintenance: MaintenanceView()
