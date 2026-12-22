@@ -26,7 +26,7 @@ It is not on the App Store and needs Xcode to install. Details, limits and build
 - **Storage** - finds files and bundles over 200 MB in your home folder; `.app`/`.framework` and similar are shown as one item without digging inside; Photos/Music/TV/iMovie libraries are visible but cannot be selected for deletion
 - **Uninstall** - removes an app completely together with its leftovers in `~/Library`, plus a separate search for orphaned files (leftovers of apps already removed)
 - **Autostart** - list of LaunchAgents/LaunchDaemons, with the option to disable and remove user entries
-- **Maintenance** - one-off maintenance commands: Spotlight reindex, DNS flush, font cache rebuild; each says when it helps and what happens after it
+- **Maintenance** - one-off maintenance commands: Spotlight reindex and DNS flush; each says when it helps and what happens after it
 - **About** - version, build commit, manual update check with a link to the release page (on a button press, never in the background)
 
 The whole interface is bilingual: an EN/RU switch in the top right corner of the window (`@AppStorage`, kept between launches).

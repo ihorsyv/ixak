@@ -9,13 +9,12 @@ struct MaintenanceAction: Identifiable {
     let afterRun: BilingualText
     /// Shown up front: the command goes through the macOS admin-password prompt.
     let needsAdmin: Bool
-    /// Returns the command's raw output (possibly empty), shown only under "Details".
+    /// Returns the command's standard output (possibly empty).
     let run: () throws -> String
-    /// These commands exit 0 even when they did not do the job (indexing
-    /// off, nothing to remove, a verb dropped in a newer macOS), and the
-    /// wording of those cases varies. So the success text is shown only
-    /// when the output is exactly what the command prints on success;
-    /// anything else is shown to the user as is.
+    /// These commands can exit 0 without doing the job (mdutil on a volume
+    /// with indexing off), and the wording of those cases varies. So the
+    /// success text is shown only when standard output is what the command
+    /// prints on success; anything else is shown to the user as is.
     let succeeded: (String) -> Bool
 }
 
@@ -43,9 +42,14 @@ enum MaintenanceError: LocalizedError {
 /// timer, nothing runs until the user taps its button, same as every other
 /// action in IXAK.
 ///
-/// "Purge inactive memory" was removed on purpose: on current macOS memory
-/// is managed by the system and `purge` gives no lasting effect, so the
-/// button promised a speed-up it could not deliver.
+/// Removed on purpose:
+/// - "Purge inactive memory": on current macOS memory is managed by the
+///   system and `purge` gives no lasting effect, so the button promised a
+///   speed-up it could not deliver.
+/// - "Rebuild font cache": since macOS 14 `atsutil` can only delete the user
+///   font cache folder, which the system rebuilds anyway, and its output
+///   gives no reliable sign of success. Apple's advice for font problems is
+///   a Safe Mode boot.
 enum MaintenanceActions {
     static let all: [MaintenanceAction] = [
         MaintenanceAction(
@@ -61,8 +65,12 @@ enum MaintenanceActions {
             ),
             needsAdmin: true,
             run: { try runPrivileged("mdutil -E /") },
-            // On success mdutil prints "/:" and "Indexing enabled."
-            succeeded: { lines($0) == ["/:", "Indexing enabled."] }
+            // On success mdutil prints "/:" and "Indexing enabled.", which
+            // may be followed by a note on the same line.
+            succeeded: { output in
+                let lines = lines(output)
+                return lines.count == 2 && lines[0] == "/:" && lines[1].hasPrefix("Indexing enabled.")
+            }
         ),
         MaintenanceAction(
             id: "dns",
@@ -76,58 +84,50 @@ enum MaintenanceActions {
                 ru: "Кэш DNS очищен. Перезагрузите страницу в браузере."
             ),
             needsAdmin: true,
-            run: { try runPrivileged("dscacheutil -flushcache; killall -HUP mDNSResponder") },
+            run: { try runPrivileged("dscacheutil -flushcache && killall -HUP mDNSResponder") },
             // Both commands print nothing on success.
             succeeded: { lines($0).isEmpty }
         ),
-        MaintenanceAction(
-            id: "fonts",
-            title: BilingualText(en: "Rebuild Font Cache", ru: "Пересоздать кэш шрифтов"),
-            whenToUse: BilingualText(
-                en: "Text shows in the wrong font, letters are garbled, or installed fonts are missing from menus.",
-                ru: "Текст отображается не тем шрифтом, буквы искажены или установленные шрифты пропали из меню."
-            ),
-            afterRun: BilingualText(
-                en: "Your user font cache is removed. Quit and reopen the apps that had font problems; if that does not help, restart the Mac.",
-                ru: "Пользовательский кэш шрифтов удалён. Закройте и снова откройте программы, где были проблемы со шрифтами. Если не помогло, перезагрузите Mac."
-            ),
-            needsAdmin: false,
-            // Only the user database is removed. The `atsutil server` verbs
-            // that used to restart the font service are gone since macOS 14
-            // (they print "not supported" and exit 0), so the app restart
-            // in afterRun is what makes the change take effect.
-            run: { try run("/usr/bin/atsutil", ["databases", "-removeUser"]) },
-            // On success it prints only "Removing: <path>" lines. When the
-            // cache is already gone it prints an error and still exits 0.
-            succeeded: { output in
-                let lines = lines(output)
-                return !lines.isEmpty && lines.allSatisfy { $0.hasPrefix("Removing:") }
-            }
-        ),
     ]
 
-    /// Runs a command and returns its output with surrounding whitespace
-    /// trimmed, so an empty result really is empty: osascript, for one,
-    /// prints a lone newline when the shell command printed nothing.
-    @discardableResult
+    /// Runs a command and returns its standard output with surrounding
+    /// whitespace trimmed, so an empty result really is empty: osascript,
+    /// for one, prints a lone newline when the shell command printed nothing.
+    /// Standard error is kept apart, so log noise there does not affect the
+    /// success check; it is shown only when the command fails.
     private static func run(_ executable: String, _ arguments: [String]) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
         try process.run()
-        // Drain the pipe before waiting: a child that writes more than the
+        // Drain both pipes before waiting: a child that writes more than the
         // pipe buffer (~64 KB) blocks until someone reads, so waiting first
-        // would deadlock both sides.
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        // would deadlock both sides. Standard error is read on another
+        // thread so a full stderr cannot stall the stdout read.
+        var errData = Data()
+        let errRead = DispatchGroup()
+        errRead.enter()
+        DispatchQueue.global().async {
+            errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            errRead.leave()
+        }
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        errRead.wait()
         process.waitUntilExit()
-        let output = (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let output = text(outData)
         guard process.terminationStatus == 0 else {
-            throw MaintenanceError.failed(output: output)
+            let error = text(errData)
+            throw MaintenanceError.failed(output: [output, error].filter { !$0.isEmpty }.joined(separator: "\n"))
         }
         return output
+    }
+
+    private static func text(_ data: Data) -> String {
+        (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Routes the command through the standard macOS admin-password prompt
