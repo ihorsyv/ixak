@@ -264,14 +264,19 @@ struct MonthReviewView: View {
     private func decide(_ a: PHAsset, delete: Bool) {
         guard !flying else { return }
         flying = true
+        // Решение сохраняем сразу, до анимации: если уйти с экрана, пока карточка летит,
+        // отложенная запись могла бы взять пустые наборы и стереть прогресс месяца.
+        let id = a.localIdentifier
+        var newReviewed = reviewed, newMarked = marked
+        newReviewed.insert(id)
+        if delete { newMarked.insert(id) } else { newMarked.remove(id) }
+        MonthMarks.save(month.id, reviewed: newReviewed, marked: newMarked)
         withAnimation(.easeIn(duration: 0.18)) { drag = CGSize(width: delete ? -600 : 600, height: drag.height) }
         Task {
             try? await Task.sleep(for: .milliseconds(180))
-            let id = a.localIdentifier
-            reviewed.insert(id)
-            if delete { marked.insert(id) } else { marked.remove(id) }
+            reviewed = newReviewed
+            marked = newMarked
             history.append(id)
-            save()
             drag = .zero
             flying = false
         }
