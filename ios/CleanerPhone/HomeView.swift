@@ -45,7 +45,7 @@ extension Tool {
                         ? "Кандидаты на удаление: до \(formatBytes(t.local)) на iPhone"
                         : "Кандидаты на удаление: до \(formatBytes(t.total))"
                 case .scanning(let p): return "Сканирование \(Int(p * 100))%"
-                default: return "Дубликаты, похожие серии, скриншоты, большие видео"
+                default: return "Дубликаты, похожие серии, скриншоты, записи экрана, большие видео"
                 }
             },
             screen: { AnyView(MediaCleanerView()) }
