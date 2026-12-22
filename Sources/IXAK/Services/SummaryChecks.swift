@@ -48,8 +48,7 @@ enum SummaryChecks {
     // MARK: Disk
 
     /// Free space of the startup volume and the drive's S.M.A.R.T. status.
-    /// `smart` is the raw text ("Verified", "Failing", ...); anything other
-    /// than "Verified" that is not "Not Supported" counts as a drive problem.
+    /// `smart` is the raw text ("Verified", "Failing", ...).
     static func disk(free: Int64?, total: Int64?, smart: String?) -> SummaryItem? {
         let title = BilingualText(en: "Disk", ru: "Диск")
         var lowSpace = false
@@ -60,7 +59,9 @@ enum SummaryChecks {
             spaceEN = "\(size(free)) free of \(size(total))"
             spaceRU = "Свободно \(size(free)) из \(size(total))"
         }
-        let smartTrouble = smart.map { $0 != "Verified" && $0 != "Not Supported" } ?? false
+        // Only values that say the drive is failing count. "Not Supported",
+        // "Not Available" or a text diskutil adds later are not an alarm.
+        let smartTrouble = smart.map { ["Failing", "About to Fail"].contains($0) } ?? false
         guard spaceEN != nil || smart != nil else { return nil }
 
         var en: [String] = []

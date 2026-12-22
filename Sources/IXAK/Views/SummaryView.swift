@@ -49,8 +49,9 @@ struct SummaryView: View {
             }
             .padding()
         }
-        // Not on every visit: the iPhone-backup check walks every backup file.
-        .onAppear { check() }
+        // On every return, so a fixed problem disappears; at most every 10 s
+        // because the iPhone-backup check walks every backup file.
+        .onSectionVisible { checkIfStale() }
     }
 
     private var header: some View {
@@ -111,6 +112,12 @@ struct SummaryView: View {
         case .attention: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         case .info: Image(systemName: "info.circle").foregroundStyle(.secondary)
         }
+    }
+
+    private func checkIfStale() {
+        if isLoading { return }
+        if let checkedAt, Date().timeIntervalSince(checkedAt) < 10 { return }
+        check()
     }
 
     private func check() {

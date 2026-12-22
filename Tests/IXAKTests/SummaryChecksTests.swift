@@ -29,13 +29,32 @@ final class SummaryChecksTests: XCTestCase {
         XCTAssertTrue(item.detail.en.contains("Failing"))
     }
 
-    func testDiskSmartNotSupportedIsNotAProblem() throws {
-        let item = try XCTUnwrap(SummaryChecks.disk(free: 100 * gb, total: 250 * gb, smart: "Not Supported"))
-        XCTAssertEqual(item.status, .ok)
+    func testOnlyKnownBadSmartValuesAreAProblem() throws {
+        for fine in ["Not Supported", "Not Available", "Verified", "Something New"] {
+            let item = try XCTUnwrap(SummaryChecks.disk(free: 100 * gb, total: 250 * gb, smart: fine))
+            XCTAssertEqual(item.status, .ok, fine)
+        }
+        let item = try XCTUnwrap(SummaryChecks.disk(free: 100 * gb, total: 250 * gb, smart: "About to Fail"))
+        XCTAssertEqual(item.status, .attention)
     }
 
     func testDiskWithNoReadingsIsLeftOut() {
         XCTAssertNil(SummaryChecks.disk(free: nil, total: nil, smart: nil))
+    }
+
+    // MARK: Security readings
+
+    func testSwitchStateIsStrict() {
+        let state = SystemInfo.switchState
+        XCTAssertEqual(state("FileVault is On.", "is On", "is Off"), true)
+        XCTAssertEqual(state("FileVault is Off.", "is On", "is Off"), false)
+        XCTAssertNil(state("Error: unable to read FileVault state", "is On", "is Off"), "a failing tool is unknown, not off")
+        XCTAssertNil(state("", "is On", "is Off"))
+        XCTAssertNil(state(nil, "is On", "is Off"))
+        XCTAssertEqual(state("System Integrity Protection status: enabled.", "enabled", "disabled"), true)
+        XCTAssertEqual(state("System Integrity Protection status: disabled.", "enabled", "disabled"), false)
+        XCTAssertNil(state("System Integrity Protection status: unknown (Custom Configuration).\nKext Signing: enabled\nDebugging Restrictions: disabled", "enabled", "disabled"),
+                     "a custom configuration mentions both words")
     }
 
     // MARK: Battery

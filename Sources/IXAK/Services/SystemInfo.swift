@@ -133,15 +133,29 @@ struct SystemInfo {
     }
 
     /// SIP, FileVault, Gatekeeper and firewall, from their own CLIs. A tool
-    /// that can't be run leaves its field nil ("unknown"), not false.
+    /// that can't be run, fails, or prints something unrecognized leaves its
+    /// field nil ("unknown"), never false: a failing tool must not read as
+    /// "protection is off".
     static func loadSecurity() -> SecurityStatus {
         SecurityStatus(
-            sip: commandOutput("/usr/bin/csrutil", ["status"]).map { $0.contains("enabled") },
-            fileVault: commandOutput("/usr/bin/fdesetup", ["status"]).map { $0.contains("is On") },
-            gatekeeper: commandOutput("/usr/sbin/spctl", ["--status"]).map { $0.contains("assessments enabled") },
-            firewall: commandOutput("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"])
-                .map { $0.contains("enabled") }
+            sip: switchState(commandOutput("/usr/bin/csrutil", ["status"]), on: "enabled", off: "disabled"),
+            fileVault: switchState(commandOutput("/usr/bin/fdesetup", ["status"]), on: "is On", off: "is Off"),
+            gatekeeper: switchState(commandOutput("/usr/sbin/spctl", ["--status"]), on: "assessments enabled", off: "assessments disabled"),
+            firewall: switchState(
+                commandOutput("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"]),
+                on: "is enabled", off: "is disabled"
+            )
         )
+    }
+
+    /// true when only the "on" phrase appears, false when only the "off"
+    /// phrase appears, nil otherwise (nothing, both, or an error text).
+    static func switchState(_ output: String?, on: String, off: String) -> Bool? {
+        guard let output else { return nil }
+        let isOn = output.contains(on)
+        let isOff = output.contains(off)
+        if isOn == isOff { return nil }
+        return isOn
     }
 
     // MARK: - Sources

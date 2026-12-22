@@ -16,6 +16,9 @@
 ## iPhone Backups
 - A device backup folder that is itself a symlink is skipped (not a directory by resourceValues). Finder does not create these; listing them would need care, since trashing the link frees no space (review 2026-12-22).
 
+## Summary
+- Time Machine last-backup date comes from `Destinations[].SnapshotDates` in /Library/Preferences/com.apple.TimeMachine.plist. That layout was never checked against a Mac with Time Machine set up (the dev Mac has none): verify on one. If the key is absent or empty the row reads "date unknown" and never alarms, so a disk unplugged for months would not be flagged (review 2026-12-22).
+
 ## Uninstall (rare cases)
 - Removing only the preferences file of an orphan hides its other folders from the next scan.
 - Two different apps with the same name can share one ~/Library folder.
