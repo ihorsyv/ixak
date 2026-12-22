@@ -11,6 +11,7 @@ struct Month: Identifiable, Hashable {
 
 enum Months {
     /// Все месяцы медиатеки, новые сверху. Файлы без даты съёмки в месяцы не попадают.
+    /// Серии (burst) пропускаем: карточка показывает один кадр, а удаление могло бы забрать всю серию.
     nonisolated static func load() -> [Month] {
         let o = PHFetchOptions()
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
@@ -19,7 +20,7 @@ enum Months {
         let cal = Calendar.current
         var byKey: [String: (date: Date, ids: [String])] = [:]
         PHAsset.fetchAssets(with: o).enumerateObjects { a, _, _ in
-            guard let d = a.creationDate else { return }
+            guard !a.representsBurst, let d = a.creationDate else { return }
             let c = cal.dateComponents([.year, .month], from: d)
             guard let y = c.year, let m = c.month else { return }
             let key = String(format: "%04d-%02d", y, m)
@@ -72,7 +73,7 @@ struct MonthListView: View {
                         NavigationLink(value: m) { row(m) }
                     }
                 } footer: {
-                    Text("Карточки по одной: влево отметить на удаление, вправо оставить. Ничего не удаляется, пока вы не нажмёте «Удалить» в итоге месяца. Прогресс сохраняется.")
+                    Text("Карточки по одной: влево отметить на удаление, вправо оставить. Ничего не удаляется, пока вы не нажмёте «Удалить» в итоге месяца. Прогресс сохраняется. Серии снимков (зажатый затвор) здесь не показываются, их удобнее разбирать в «Фото».")
                 }
             } else {
                 ProgressView()
